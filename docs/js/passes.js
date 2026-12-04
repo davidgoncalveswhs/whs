@@ -887,7 +887,7 @@ function paintStudentPasses(usable) {
   }
   if (!(list && view === "mypasses")) return;
   if (!usable.length) {
-    list.innerHTML = `${backBar()}<p class="muted">${c.noStudentPasses}</p>`;
+    list.innerHTML = `${backBar()}${emptyNote(c.noStudentPassesTitle, c.noStudentPasses)}`;
     return;
   }
   window._passRecords = window._passRecords || {};
@@ -953,10 +953,10 @@ function openPass(id) {
   if (view === "passes" && canRevokePass()) {
     extra = revoked
       ? `<p class="muted" style="margin-top:12px;">${c.revokePassDone}</p>`
-      : `<button class="ghost" type="button" data-action="askRevokePass" data-pass-id="${escapeHtml(id)}" style="width:100%;margin-top:12px;color:#B42318;">${c.revokePass}</button>`;
+      : `<button class="ghost" type="button" data-action="askRevokePass" data-pass-id="${escapeHtml(id)}" style="width:100%;margin-top:12px;color:var(--danger);">${c.revokePass}</button>`;
   }
   if (view === "passes" && canClearPassLog()) {
-    extra += `<button class="ghost" type="button" data-action="askDeletePass" data-pass-id="${escapeHtml(id)}" style="width:100%;margin-top:8px;color:#B42318;">${c.deletePass}</button>`;
+    extra += `<button class="ghost" type="button" data-action="askDeletePass" data-pass-id="${escapeHtml(id)}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deletePass}</button>`;
   }
   openSheet(`
     <div class="card-title"><button type="button" data-action="closeSheet">${c.close}</button></div>

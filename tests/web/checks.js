@@ -251,6 +251,24 @@ window.runWhsChecks = async function runWhsChecks() {
       restore();
     }
 
+    // Each screen is titled with its own name, and a screen opened from a tab keeps that tab lit.
+    {
+      asRole("student"); showGate();
+      show("home"); await sleep(60);
+      const top = document.querySelector(".top");
+      check(!top.classList.contains("inner") && hello.textContent.includes("Test Student"), "Home greets the person by name");
+      show("lunch"); await sleep(60);
+      check(top.classList.contains("inner") && hello.textContent === t().lunchMenu && !!document.querySelector("#view-lunch img.lunch"), "the lunch screen has its own title and shows the menu as a picture");
+      check(document.querySelector('nav.tabs button[data-view="home"]').classList.contains("on"), "a screen opened from Home keeps the Home tab lit");
+      show("contacts"); await sleep(60);
+      check(!document.querySelector("#view-contacts [data-view='home']"), "tab screens have no Back button");
+      asRole("teacher"); show("issuepass"); await sleep(60);
+      check(document.querySelector('nav.tabs button[data-view="more"]').classList.contains("on") && !!document.querySelector("#view-issuepass [data-view='more']"), "Issue a Pass belongs to More and Back returns there");
+      const sizes = [...document.querySelectorAll("style")].map((node) => node.textContent).join("");
+      check(!/font-size:\s*[0-9.]+px/.test(sizes) && sizes.includes("prefers-color-scheme: dark") && sizes.includes("prefers-reduced-motion"), "text sizes scale with the browser, and dark and reduced-motion settings are honoured");
+      restore(); show("home");
+    }
+
     // What the teacher is asked before sending.
     check(addrCleanName(" Ana\n\u202EzuR\u200B\u2028 Ruiz\t") === "Ana zuR Ruiz", "line breaks and invisible characters are taken out of a card name");
     check(!addrNamesDiffer("José Ñandú", "jose nandu") && !addrNamesDiffer("Ana Ruiz", "Ruiz, Ana M.") && !addrNamesDiffer("Alex Kim", "Alexander") && addrNamesDiffer("Ana Ruiz", "Ben Ortiz") && !addrNamesDiffer("", "Ben"), "names differ only when they share no word");

@@ -1,7 +1,12 @@
 // WHS WebView: Home, More, contacts, swipe card, classes, and study screens.
 // Files load in order (see index.html) and share one global scope.
-function backBar() {
-  return `<div class="toolbar"><button class="ghost" type="button" data-view="home">${t().back}</button></div>`;
+// Back goes to the screen this one was opened from: Home unless another is named.
+function backBar(to) {
+  return `<div class="toolbar"><button class="ghost" type="button" data-view="${to || "home"}">${t().back}</button></div>`;
+}
+// What a list shows when it has nothing in it yet.
+function emptyNote(title, body) {
+  return `<div class="card wide empty-note"><div class="t">${escapeHtml(title)}</div>${body ? `<p class="muted" style="margin:0;">${escapeHtml(body)}</p>` : ""}</div>`;
 }
 
 function dashCard(go, title, subtitle) {
@@ -71,10 +76,9 @@ function renderLunch() {
   const c = t();
   node.innerHTML = `${backBar()}
     <div class="card wide" style="max-width:920px;">
-      <div class="t">${c.lunchMenu}</div>
-      <p class="muted">${c.lunchSub}</p>
-      <iframe class="lunch" title="${c.lunchMenu}" src="./WHSLunchMenu.pdf?v=2026-12"></iframe>
-      <p class="muted"><a href="${LUNCH}" target="_blank" rel="noopener">${c.lunchMenu}</a></p>
+      <p class="muted" style="margin-top:0;">${c.lunchSub}</p>
+      <a href="${LUNCH}" target="_blank" rel="noopener"><img class="lunch" src="${LUNCH_IMAGE}" alt="${escapeHtml(c.lunchMenu)}"></a>
+      <p class="muted" style="margin-bottom:0;"><a href="${LUNCH}" target="_blank" rel="noopener" style="color:var(--orange);font-weight:600;">${c.lunchOpenPdf}</a></p>
     </div>`;
   lunchReady = true;
 }
@@ -94,7 +98,7 @@ function renderMore() {
           <p class="muted">${c.adminPassWipeBody}</p>
           <label class="muted" for="passWipeCode">${c.adminPassWipeCode}</label>
           <input id="passWipeCode" type="text" autocomplete="off" spellcheck="false" style="margin:8px 0;">
-          <button class="ghost" type="button" data-action="askClearPassLog" style="width:100%;color:#B42318;">${c.adminPassWipe}</button>
+          <button class="ghost" type="button" data-action="askClearPassLog" style="width:100%;color:var(--danger);">${c.adminPassWipe}</button>
           <p class="error" id="passWipeError"></p>
           <p class="ok hidden" id="passWipeOk"></p>
         </div>` : ""}
@@ -146,7 +150,6 @@ function renderStaff(query) {
     return !q || blob.includes(q);
   });
   document.getElementById("view-contacts").innerHTML = `
-    ${view === "contacts" ? backBar() : ""}
     <input class="search" id="staffQuery" aria-label="${escapeHtml(t().search)}" placeholder="${t().search}" value="${escapeHtml(query || "")}">
     <div class="people-grid">${list.slice(0, 120).map((person) => `<div class="card">${personButton(person)}</div>`).join("") || `<div class="card"><p class="muted">${t().search}</p></div>`}</div>`;
 }
@@ -481,7 +484,7 @@ function confirmDeleteClass(id) {
     <div class="card-title"><b>${c.deleteClassTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.deleteClassBody}</p>
     <button class="primary" type="button" data-action="closeSheet">${c.signOutCancel}</button>
-    <button class="ghost" type="button" data-action="deleteClass" data-class-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:#B42318;">${c.deleteClass}</button>`);
+    <button class="ghost" type="button" data-action="deleteClass" data-class-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deleteClass}</button>`);
 }
 
 function deleteGuestClass(id) {
@@ -545,10 +548,10 @@ function renderClasses() {
     ? `<button class="card action wide" type="button" data-action="addClass"><div class="t">${c.addClass}</div></button>`
     : "";
   if (!courses.length) {
-    node.innerHTML = `${backBar()}<div class="dash">${add}<div class="card wide"><p class="muted" style="margin:0;">${canEditClassesOnSite() ? c.noClassesGuest : c.noClasses}</p></div></div>`;
+    node.innerHTML = `<div class="dash">${add}<div class="card wide"><p class="muted" style="margin:0;">${canEditClassesOnSite() ? c.noClassesGuest : c.noClasses}</p></div></div>`;
     return;
   }
-  node.innerHTML = backBar() + `<div class="dash">` + add + courses.map((course) => `
+  node.innerHTML = `<div class="dash">` + add + courses.map((course) => `
     <button class="card action" type="button" data-action="openClass" data-class-id="${escapeHtml(course.id)}">
       <div class="t">${escapeHtml(course.subject || t().classesTile)}</div>
       <div class="s">${escapeHtml([course.teacher, levelLabel(course.courseLevel), course.room].filter(Boolean).join(" · "))}</div>
@@ -561,7 +564,7 @@ function renderClassDetail() {
   const course = classById(window._classID);
   const c = t();
   if (!course) {
-    node.innerHTML = `${backBar()}<div class="card wide"><p class="muted" style="margin:0;">${c.noClasses}</p></div>`;
+    node.innerHTML = `<div class="card wide"><p class="muted" style="margin:0;">${c.noClasses}</p></div>`;
     return;
   }
   const resources = resourcesFor(course);
@@ -569,7 +572,7 @@ function renderClassDetail() {
   const classroomHref = classroom && !/^https?:/i.test(classroom) ? `https://${classroom}` : classroom;
   const edit = canEditClassesOnSite() ? `
       <button class="ghost" type="button" data-action="editClass" data-class-id="${escapeHtml(course.id)}" style="margin-top:10px;">${c.editClass}</button>
-      <button class="ghost" type="button" data-action="askDeleteClass" data-class-id="${escapeHtml(course.id)}" style="width:100%;margin-top:8px;color:#B42318;">${c.deleteClass}</button>` : "";
+      <button class="ghost" type="button" data-action="askDeleteClass" data-class-id="${escapeHtml(course.id)}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deleteClass}</button>` : "";
   node.innerHTML = `
     <div class="toolbar"><button class="ghost" type="button" data-go="classes">${c.back}</button></div>
     <div class="card wide">
@@ -851,7 +854,7 @@ async function loadStudy() {
     if (view === "study") renderStudy();
   } catch (error) {
     const node = document.getElementById("view-classes");
-    if (node && view === "classes") node.innerHTML = `${backBar()}<p class="error">${escapeHtml(error.message)}</p>`;
+    if (node && view === "classes") node.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
   }
 }
 
@@ -893,14 +896,13 @@ function renderIssuePass() {
   const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const teacher = (profile && (profile.displayName || profile.firstName)) || "";
   document.getElementById("view-issuepass").innerHTML = `<div class="dash">
-    <div class="toolbar"><button class="ghost" type="button" data-go="passes">${c.openPasses}</button></div>
+    <div class="toolbar"><button class="ghost" type="button" data-view="more">${c.back}</button><button class="ghost" type="button" data-go="passes">${c.openPasses}</button></div>
     <div class="card wide">
-      <div class="t">${c.issuePass}</div>
-      <p class="muted">${c.issuePassBody}</p>
+      <p class="muted" style="margin-top:0;">${c.issuePassBody}</p>
       <div class="sheet-field"><span>${c.issuePassType}</span>
         <div class="pass-type">
-          <button type="button" data-action="passKind" data-kind="hallway">${c.hallway}</button>
-          <button type="button" class="on" data-action="passKind" data-kind="flex">${c.flex}</button>
+          <button type="button" data-action="passKind" data-kind="hallway">${c.hallwayChoice}</button>
+          <button type="button" class="on" data-action="passKind" data-kind="flex">${c.flexChoice}</button>
         </div>
       </div>
       <label class="sheet-field"><span>${c.issuePassStudent}</span>

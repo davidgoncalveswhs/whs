@@ -106,7 +106,7 @@ function confirmDeleteNews(id) {
     <div class="card-title"><b>${c.deletePostTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.deletePostBody}</p>
     <button class="primary" type="button" data-action="closeSheet">${c.close}</button>
-    <button class="ghost" type="button" data-action="deleteNews" data-news-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:#B42318;">${c.deletePost}</button>`);
+    <button class="ghost" type="button" data-action="deleteNews" data-news-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deletePost}</button>`);
 }
 async function deleteNewsPost(id) {
   if (!canPostNews() || !isManagedNewsPost(id)) return;
@@ -405,7 +405,7 @@ async function loadNewsFeed() {
 }
 async function loadNews() {
   const c = t();
-  document.getElementById("view-news").innerHTML = newsPage(`<div class="t">${c.newsFeed}</div>`);
+  document.getElementById("view-news").innerHTML = newsPage(`<div class="t" style="margin-bottom:8px;">${c.newsFeed}</div><p class="muted" style="margin:0;">${c.newsLoading}</p>`);
   await loadNewsFeed();
 }
 function dataUrlToFile(dataUrl, name) {

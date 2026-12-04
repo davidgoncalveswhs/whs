@@ -473,7 +473,7 @@ function confirmRemoveProfile() {
     <p class="muted">${c.signOutBody}</p>
     <p class="error" id="removeProfileError" role="alert"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.signOutCancel}</button>
-    <button class="ghost" type="button" id="removeProfileButton" data-action="removeProfile" style="width:100%;margin-top:8px;color:#B42318;">${c.signOutConfirm}</button>`);
+    <button class="ghost" type="button" id="removeProfileButton" data-action="removeProfile" style="width:100%;margin-top:8px;color:var(--danger);">${c.signOutConfirm}</button>`);
 }
 // Signs out of this device only; the school-site profile stays.
 function confirmSignOutOnly() {

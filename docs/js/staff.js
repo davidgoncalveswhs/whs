@@ -43,9 +43,8 @@ function renderAuditLog() {
   const c = t();
   const node = document.getElementById("view-audit");
   if (!node) return;
-  node.innerHTML = `${backBar()}
+  node.innerHTML = `${backBar("more")}
     <div class="card wide">
-      <div class="t">${escapeHtml(c.auditTitle)}</div>
       <p class="muted" style="margin:6px 0 10px;">${escapeHtml(c.auditIntro)}</p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <button class="ghost" type="button" data-action="auditRefresh">${escapeHtml(c.refresh)}</button>
@@ -441,7 +440,7 @@ function askResetWebCode() {
     <p class="muted">${c.webCodeResetBody}</p>
     <p class="error" id="webCodeResetError"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.webCodeResetCancel}</button>
-    <button class="ghost" type="button" data-action="confirmResetWebCode" id="confirmResetWebCode" style="width:100%;margin-top:8px;color:#B42318;">${c.webCodeResetConfirm}</button>`);
+    <button class="ghost" type="button" data-action="confirmResetWebCode" id="confirmResetWebCode" style="width:100%;margin-top:8px;color:var(--danger);">${c.webCodeResetConfirm}</button>`);
 }
 // Gives a web-only student a new code: saves the profile under the new code, then deletes
 // everything stored under the old one. (Students with the iPhone app reset it in the app.)
@@ -527,7 +526,7 @@ function guestWebCodeCard() {
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${kept ? `<button class="ghost" type="button" data-action="toggleWebCode" id="toggleWebCode" aria-controls="webCodeValue">${window._webCodeShown ? c.webCodeHide : c.webCodeShow}</button>
         <button class="ghost" type="button" data-action="copyWebCode" id="copyWebCode">${c.webCodeCopy}</button>` : ""}
-        <button class="ghost" type="button" data-action="askResetWebCode" style="color:#B42318;">${c.webCodeReset}</button>
+        <button class="ghost" type="button" data-action="askResetWebCode" style="color:var(--danger);">${c.webCodeReset}</button>
       </div>
     </div>${guestStudentIDCard()}`;
 }
@@ -553,7 +552,7 @@ function guestStudentIDCard() {
       <p class="error" id="studentIdError" role="alert"></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="primary" type="button" data-action="saveStudentId" id="saveStudentId">${c.studentIdSave}</button>
-        <button class="ghost" type="button" data-action="removeStudentId" id="removeStudentId" style="color:#B42318;"${known === "registered" ? "" : " hidden"}>${c.studentIdRemove}</button>
+        <button class="ghost" type="button" data-action="removeStudentId" id="removeStudentId" style="color:var(--danger);"${known === "registered" ? "" : " hidden"}>${c.studentIdRemove}</button>
       </div>
     </div>`;
 }
@@ -646,7 +645,16 @@ function showGate() {
 function applyChrome() {
   const c = t();
   const name = profile ? profile.displayName : "";
-  hello.textContent = greeting(name);
+  // Home greets the person; every other screen is titled with its own name, as in the app.
+  const screenTitles = {
+    news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
+    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, mypasses: c.passesTile,
+    swipe: c.swipe, classes: c.classes, class: c.classes, study: c.classes
+  };
+  const screenTitle = (signedIn() && screenTitles[view]) || "";
+  hello.textContent = screenTitle || greeting(name);
+  hello.parentElement.parentElement.classList.toggle("inner", !!screenTitle);
+  document.title = screenTitle ? screenTitle + " · WHS" : "WHS";
   dateLine.textContent = new Date().toLocaleDateString(lang === "es" ? "es" : "en", {
     weekday: "long", month: "long", day: "numeric"
   });
@@ -695,18 +703,21 @@ function applyChrome() {
   if (guestTitle) guestTitle.textContent = c.guestTitle;
   if (guestBody) guestBody.textContent = c.guestBody;
   document.getElementById("bell").innerHTML = icons.bell;
-  const booksIco = '<img class="tab-glyph" src="./books-vertical.png" alt="">';
+  const booksIco = '<span class="tab-glyph tone" style="--glyph:url(./books-vertical.png)"></span>';
   const contactsIco = '<span class="tab-glyph tone" style="--glyph:url(./person-crop-rectangle-stack.png)"></span>';
   const tabItems = [["home", icons.house, c.home]];
   if (isPairedStudent() || isGuestStudent()) tabItems.push(["classes", booksIco, c.classes]);
   if (canPostNews()) tabItems.push(["posts", icons.mega, c.postsNav]);
   tabItems.push(["contacts", contactsIco, c.contacts], ["more", icons.more, c.more]);
   tabs.classList.toggle("with-classes", tabItems.length > 3);
-  const tabOn = (id) => {
-    if (id === "classes") return view === "classes" || view === "class" || view === "study";
-    return view === id;
+  // A screen opened from a tab keeps that tab lit, so it is always clear where Back leads.
+  const tabHome = {
+    class: "classes", study: "classes",
+    news: "home", lunch: "home", swipe: "home", mypasses: "home",
+    passes: "more", issuepass: "more", audit: "more"
   };
-  tabs.innerHTML = `<button type="button" class="web-mark" data-go="home"><img src="./app-icon-192.png" alt=""><span>WebView</span></button>` + tabItems.map(([id, ico, label]) => `<button type="button" data-view="${id}" class="${tabOn(id) ? "on" : ""}"><span class="ico">${ico}</span>${label}</button>`).join("");
+  const tabOn = (id) => (tabHome[view] || view) === id;
+  tabs.innerHTML = `<button type="button" class="web-mark" data-go="home"><img src="./app-icon-192.png" alt=""><span>WHS WebView</span></button>` + tabItems.map(([id, ico, label]) => `<button type="button" data-view="${id}" class="${tabOn(id) ? "on" : ""}"${tabOn(id) ? ' aria-current="page"' : ""}><span class="ico">${ico}</span>${label}</button>`).join("");
 }
 
 function show(id) {

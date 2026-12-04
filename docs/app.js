@@ -131,7 +131,7 @@ async function loadPasses() {
   const query = String((document.getElementById("passQuery") || {}).value || window._passQuery || "");
   window._passQuery = query;
   if (!document.getElementById("passes")) {
-    node.innerHTML = `<div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;">${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass">${c.issuePass}</button>` : ""}<button class="ghost" type="button" id="refreshPasses">${c.refresh}</button></div><input class="search" id="passQuery" aria-label="${escapeHtml(c.passSearch)}" placeholder="${c.passSearch}" value="${escapeHtml(query)}"><div id="passes"></div>`;
+    node.innerHTML = `<div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;"><button class="ghost" type="button" data-view="more">${c.back}</button>${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass">${c.issuePass}</button>` : ""}<button class="ghost" type="button" id="refreshPasses">${c.refresh}</button></div><input class="search" id="passQuery" aria-label="${escapeHtml(c.passSearch)}" placeholder="${c.passSearch}" value="${escapeHtml(query)}"><div id="passes"></div>`;
   }
   if (window._passLogList && window._passLogList.length) paintPassLog();
   if (!(await ensureCloud())) {
