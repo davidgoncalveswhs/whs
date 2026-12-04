@@ -164,6 +164,93 @@ window.runWhsChecks = async function runWhsChecks() {
     check(!!addrSchool && addrSchool.signing.privateKey instanceof CryptoKey && !addrSchool.signing.privateKey.extractable && !addrSchool.encryption.privateKey.extractable, "the school's private keys can't be read back out of the page");
     check(addrBlockRecordName(addr.tag) === "addrblock.v1." + addr.tag && addrBlockRecordName("x") === "", "block records are named from the address tag");
 
+    // A student without the app registers their ID number on the website.
+    {
+      asRole("student");
+      profile.cloudSaved = true;
+      const code = usableCode(profile.key);
+      const tag = addr.tag;
+      const cloud = new Map();
+      const me = "_me";
+      const put = (record, owner) => cloud.set(record.recordName, { ...record, created: { userRecordName: owner, timestamp: Date.now() } });
+      stub("ensureCloud", async () => {});
+      stub("ckUserRecordName", async () => me);
+      stub("lookupNamed", async (names) => ({ ok: true, records: new Map(names.filter((n) => cloud.has(n)).map((n) => [n, cloud.get(n)])) }));
+      stub("restModify", async (record, op) => {
+        const there = cloud.get(record.recordName);
+        if (op === "create" && there) throw Object.assign(new Error("CONFLICT"), { code: "CONFLICT" });
+        if (there && there.created.userRecordName !== me) throw Object.assign(new Error("ACCESS_DENIED"), { code: "ACCESS_DENIED" });
+        if (there) there.fields = { ...there.fields, ...record.fields }; else put(record, me);
+        return cloud.get(record.recordName);
+      });
+      stub("restModifyOps", async (ops) => ({ records: ops.map((op) => {
+        const name = op.record.recordName;
+        if (!cloud.has(name)) return { recordName: name, serverErrorCode: "NOT_FOUND" };
+        if (cloud.get(name).created.userRecordName !== me) return { recordName: name, serverErrorCode: "ACCESS_DENIED" };
+        cloud.delete(name);
+        return { recordName: name, deleted: true };
+      }) }));
+      stub("restLookupDetailed", async (names) => ({ records: names.filter((n) => cloud.has(n)).map((n) => cloud.get(n)), complete: true, failed: [] }));
+      stub("addressSchoolRecord", async () => ({ recordType: PASS_TYPE, fields: { kind: { value: "addrkey" }, destination: { value: addr.schoolEncPub }, teacherName: { value: addr.schoolSigPub } } }));
+      const profileName = await profileRecordName(code);
+      const cardName = addrCardRecordName(tag);
+      const freshProfile = async () => put({ recordType: "WHSWebProfile", recordName: profileName, fields: { nameSeal: { value: await sealProfileNames(code, "José Ñandú", "José") }, role: { value: "student" } } }, me);
+      await freshProfile();
+      const access = async () => studentAddressAccess(cloud.get(profileName), code);
+
+      check(await registerWebStudentID("12") === "invalid", "the website refuses an ID number that is too short");
+      check(await registerWebStudentID(addr.id) === "registered", "a student without the app can register an ID number on the website");
+      const made = cloud.get(cardName);
+      const madeCard = made ? await addrReadCard(fieldValue(made, "nameSeal"), tag) : null;
+      const first = await access();
+      check(!!madeCard && fieldValue(made, "role") === "address" && made.recordType === "WHSWebProfile", "the website publishes a signed address card of the kind the app reads");
+      check(!!first && first.tag === tag && addrToBase64(first.publicKey) === madeCard.enc, "the key in the student's profile is the one on the card");
+      check(![...cloud.values()].some((r) => JSON.stringify(r).includes(addr.id)), "the ID number itself is not stored anywhere");
+      const madeName = madeCard && addrSchool ? await addrOpen(madeCard.name, addrSchool.encryption.privateKey, addrSchool.encryption.publicKey, addrNameContext(tag)) : null;
+      check(!!madeName && new TextDecoder().decode(madeName) === "José Ñandú", "staff can read the name on a card made on the website");
+      const webTicket = addrSchool && madeCard ? await addrMakeTicket(addr.passID, tag, "ABCDE23456", madeCard.encryptionKey, addrSchool) : null;
+      check(!!webTicket && !!first && await addrOpenTicket(webTicket, addr.passID, tag, first.privateKey, first.publicKey, addrSig) === "ABCDE23456", "a pass sent to an ID registered on the website opens for that student");
+      check(await webStudentIDState() === "registered", "the website shows that an ID number is saved");
+
+      check(await registerWebStudentID(addr.id) === "registered" && addrToBase64((await access()).publicKey) === madeCard.enc, "saving the same ID again keeps the key, so waiting passes still open");
+
+      const otherTag = await addrTag("7777");
+      check(await registerWebStudentID("7777") === "registered" && !cloud.has(cardName) && cloud.has(addrCardRecordName(otherTag)) && (await access()).tag === otherTag, "changing the ID number gives up the old one only after the new one is saved");
+
+      put({ recordType: "WHSWebProfile", recordName: cardName, fields: { role: { value: "address" }, nameSeal: { value: addr.card } } }, "_someone");
+      check(await registerWebStudentID(addr.id) === "taken" && (await access()).tag === otherTag && cloud.has(addrCardRecordName(otherTag)), "an ID another account registered is refused and the student's own ID is left alone");
+      cloud.delete(cardName);
+
+      put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_admin");
+      check(await registerWebStudentID(addr.id) === "taken" && !cloud.has(cardName), "an account an administrator removed can't register that ID again from the website");
+      cloud.delete(addrBlockRecordName(tag));
+
+      const beforeMove = (await access()).publicKey;
+      const nextCode = "ABCDE23456";
+      put({ recordType: "WHSWebProfile", recordName: await profileRecordName(nextCode), fields: { nameSeal: { value: await sealProfileNames(nextCode, "José Ñandú", "José") } } }, me);
+      const movedTo = async () => studentAddressAccess(cloud.get(await profileRecordName(nextCode)), nextCode);
+      check(await moveWebAddress(code, nextCode) === "moved" && (await movedTo()).tag === otherTag && addrToBase64((await movedTo()).publicKey) !== addrToBase64(beforeMove), "a web code reset moves the ID to the new code with a new key");
+      const movedCard = await addrReadCard(fieldValue(cloud.get(addrCardRecordName(otherTag)), "nameSeal"), otherTag);
+      check(!!movedCard && movedCard.enc === addrToBase64((await movedTo()).publicKey), "after a reset the card carries the new key");
+
+      check(await removeWebStudentID() === "removed" && !cloud.has(addrCardRecordName(otherTag)) && (await access()) === null && await webStudentIDState() === "none", "removing the ID takes the card down and forgets the key");
+
+      await registerWebStudentID(addr.id);
+      profile.cloudSaved = true;
+      check(await eraseOwnedProfileRecords(profile) !== "failed" && !cloud.has(cardName) && !cloud.has(profileName), "deleting the profile takes the ID card down too");
+
+      profile.cloudSaved = false;
+      check(await registerWebStudentID(addr.id) === "localOnly", "a profile saved only in this browser can't register an ID");
+      profile.cloudSaved = true;
+      stub("ckWebAuthToken", () => "");
+      check(await registerWebStudentID(addr.id) === "needsApple", "registering an ID needs Apple sign-in");
+      stub("ckWebAuthToken", () => "test");
+      show("more"); await sleep(80);
+      check(!!document.getElementById("studentIdInput") && !!document.getElementById("saveStudentId"), "students without the app see the student ID card under More");
+      forgetCodeKey(nextCode);
+      restore();
+    }
+
     // What the teacher is asked before sending.
     check(addrCleanName(" Ana\n\u202EzuR\u200B\u2028 Ruiz\t") === "Ana zuR Ruiz", "line breaks and invisible characters are taken out of a card name");
     check(!addrNamesDiffer("José Ñandú", "jose nandu") && !addrNamesDiffer("Ana Ruiz", "Ruiz, Ana M.") && !addrNamesDiffer("Alex Kim", "Alexander") && addrNamesDiffer("Ana Ruiz", "Ben Ortiz") && !addrNamesDiffer("", "Ben"), "names differ only when they share no word");

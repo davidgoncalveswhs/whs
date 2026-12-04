@@ -466,11 +466,17 @@ async function resetWebCode() {
       // Never saved to the school site, so the code only lives in this browser.
       do { next = makeWebUnlockKey(); } while (next === normalizeCode(old.key));
     }
+    // A saved student ID moves to the new code with a new key. If it couldn't be moved, the
+    // erase below takes its card down with the old profile.
+    const moved = old.cloudSaved && ckWebAuthToken() ? await moveWebAddress(usableCode(old.key), next) : "none";
+    window._webStudentID = null;
     // Sign-in was checked above, so this removes the old profile, passes, and seals.
-    const erased = old.cloudSaved ? await eraseOwnedProfileRecords(old) : true;
+    const erased = old.cloudSaved ? await eraseOwnedProfileRecords(old, moved === "moved") : true;
     if (erased !== true && erased !== "partial") {
       // Keep the old code; remove the new profile we just made so nothing is left behind.
       if (ckWebAuthToken()) await eraseOwnedProfileRecords({ key: next, cloudSaved: true }).catch(() => {});
+      // That took the ID card down with it; the old profile must not go on naming a key for it.
+      if (moved !== "none") await removeWebStudentID().catch(() => {});
       throw new Error("ERASE");
     }
     profile.key = next;
@@ -523,7 +529,81 @@ function guestWebCodeCard() {
         <button class="ghost" type="button" data-action="copyWebCode" id="copyWebCode">${c.webCodeCopy}</button>` : ""}
         <button class="ghost" type="button" data-action="askResetWebCode" style="color:#B42318;">${c.webCodeReset}</button>
       </div>
+    </div>${guestStudentIDCard()}`;
+}
+// Students who don't use the iPhone app save their ID number here, so teachers can send passes
+// to it. The number is never kept by this page: only whether one is saved.
+function studentIDStateText(state) {
+  const c = t();
+  if (state === "registered") return c.studentIdRegistered;
+  if (state === "unknown") return c.studentIdUnknown;
+  return state === "none" ? c.studentIdNone : "";
+}
+function guestStudentIDCard() {
+  const c = t();
+  if (!isGuestStudent() || !hasWebKey()) return "";
+  const known = window._webStudentID && window._webStudentID.key === profile.key ? window._webStudentID.state : "";
+  setTimeout(paintStudentIDState, 0);
+  return `<div class="card wide">
+      <div class="t">${c.studentIdTitle}</div>
+      <p class="muted" style="margin:6px 0 10px;">${c.studentIdBody}</p>
+      <p class="muted" id="studentIdState" role="status" style="margin:0 0 10px;">${escapeHtml(studentIDStateText(known))}</p>
+      <input id="studentIdInput" type="text" inputmode="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"
+        placeholder="${escapeHtml(c.studentIdPlaceholder)}" aria-label="${escapeHtml(c.studentIdPlaceholder)}" style="width:100%;margin-bottom:8px;">
+      <p class="error" id="studentIdError" role="alert"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="primary" type="button" data-action="saveStudentId" id="saveStudentId">${c.studentIdSave}</button>
+        <button class="ghost" type="button" data-action="removeStudentId" id="removeStudentId" style="color:#B42318;"${known === "registered" ? "" : " hidden"}>${c.studentIdRemove}</button>
+      </div>
     </div>`;
+}
+function showStudentIDState(state) {
+  if (profile) window._webStudentID = { key: profile.key, state };
+  const line = document.getElementById("studentIdState");
+  if (line) line.textContent = studentIDStateText(state);
+  const remove = document.getElementById("removeStudentId");
+  if (remove) remove.hidden = state !== "registered";
+}
+async function paintStudentIDState() {
+  if (!document.getElementById("studentIdState") || !profile || window._studentIdBusy) return;
+  const key = profile.key;
+  const state = await webStudentIDState();
+  if (profile && profile.key === key && !window._studentIdBusy) showStudentIDState(state);
+}
+async function studentIDAction(remove) {
+  if (window._studentIdBusy || !profile) return;
+  const c = t();
+  const err = document.getElementById("studentIdError");
+  const input = document.getElementById("studentIdInput");
+  const button = document.getElementById(remove ? "removeStudentId" : "saveStudentId");
+  const key = profile.key;
+  if (err) { err.className = "error"; err.textContent = ""; }
+  if (!remove && !addrValidID(input && input.value)) {
+    if (err) err.textContent = c.studentIdInvalid;
+    return;
+  }
+  window._studentIdBusy = true;
+  const label = button ? button.textContent : "";
+  if (button) { button.disabled = true; button.textContent = c.studentIdWorking; }
+  let result = "unavailable";
+  try {
+    result = remove ? await removeWebStudentID() : await registerWebStudentID(input.value);
+  } catch (_) { result = "unavailable"; }
+  window._studentIdBusy = false;
+  if (button) { button.disabled = false; button.textContent = label; }
+  // Signed out, or the code changed, while this was running: nothing here is theirs to update.
+  if (!profile || profile.key !== key) return;
+  const done = result === "registered" || result === "removed";
+  if (done) {
+    showStudentIDState(result === "registered" ? "registered" : "none");
+    if (input) input.value = "";
+    window._studentPassUsable = [];
+  }
+  const message = {
+    registered: c.studentIdSaved, removed: c.studentIdRemoved, taken: c.studentIdTaken, invalid: c.studentIdInvalid,
+    needsApple: c.studentIdNeedApple, localOnly: c.studentIdLocalOnly
+  }[result] || (remove ? c.studentIdRemoveFail : c.studentIdUnavailable);
+  if (err) { err.className = done ? "muted" : "error"; err.textContent = message; }
 }
 async function fetchByNames(db, names) {
   try {

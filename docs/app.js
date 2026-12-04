@@ -293,6 +293,8 @@ document.body.addEventListener("click", (event) => {
     if (name === "toggleWebCode") setWebCodeShown(!window._webCodeShown);
     if (name === "auditMore") loadAuditLog(false);
     if (name === "auditRefresh") loadAuditLog(true);
+    if (name === "saveStudentId") studentIDAction(false);
+    if (name === "removeStudentId") studentIDAction(true);
     if (name === "askResetWebCode") askResetWebCode();
     if (name === "confirmResetWebCode") resetWebCode();
     if (name === "copyWebCode") {

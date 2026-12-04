@@ -516,7 +516,8 @@ async function removeChromebookProfile() {
 // teacher's device made couldn't be (the student isn't allowed to), "needsApple" when Apple sign-in
 // is missing, else "failed".
 // Profiles paired from the app belong to the app's iCloud account; the app deletes those.
-async function eraseOwnedProfileRecords(person) {
+// `keepCard` leaves the student's ID registration in place (a web code reset moves it to the new code).
+async function eraseOwnedProfileRecords(person, keepCard) {
   if (!person || !person.cloudSaved) return true;
   const key = usableCode(person.key);
   if (!isUsableCode(key)) return true;
@@ -532,6 +533,18 @@ async function eraseOwnedProfileRecords(person) {
     if (String(record.recordName || "") !== profileName) return;
     parsePassIDs(fieldValue(record, "passIDs")).forEach((id) => seals.push("seal." + id));
   });
+  // The card for an ID number registered from this website goes too: its key is in the profile
+  // being deleted, so nothing sent to it could be opened again.
+  if (!keepCard) {
+    for (const record of looked.records || []) {
+      if (String(record.recordName || "") !== profileName) continue;
+      try {
+        const access = JSON.parse((await openSeal(key, fieldValue(record, "nameSeal"))) || "null");
+        const tag = access && access.addr && access.addr.tag;
+        if (addrIsTag(tag)) seals.push(addrCardRecordName(tag));
+      } catch (_) {}
+    }
+  }
   // Every name this code could own is deleted, found or not; missing ones come back NOT_FOUND.
   let pending = [...new Set(names.concat(seals).filter(Boolean))];
   const teacherMade = new Set(pending.filter((name) => name !== profileName));
@@ -589,6 +602,7 @@ window.addEventListener("storage", (event) => {
 });
 function forgetLocalProfile(fromOtherTab) {
   profileSession += 1;
+  window._webStudentID = null;
   if (fromOtherTab !== true) announceSignOut();
   try {
     const container = CloudKit.getDefaultContainer();

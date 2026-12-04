@@ -205,6 +205,24 @@ async function addrReadCard(json, tag) {
     return null;
   }
 }
+// A signed card for this ID, in the format WHSPassAddress.makeCard produces. "" on failure.
+async function addrMakeCard(tag, encryptionPublic, signing, sealedName) {
+  if (!addrIsTag(tag) || !encryptionPublic || encryptionPublic.length !== 65 || !signing) return "";
+  const enc = addrToBase64(encryptionPublic);
+  const sig = addrToBase64(signing.publicKey);
+  const name = String(sealedName || "");
+  const s = await addrSign(addrCardMessage(tag, enc, sig, name), signing.privateKey, signing.publicKey);
+  if (!s) return "";
+  const json = JSON.stringify({ v: 1, enc, sig, name, s });
+  // Read back the way a teacher's device will read it, so a card that wouldn't be accepted is never published.
+  return (await addrReadCard(json, tag)) ? json : "";
+}
+// Changes whenever the name, the ID or the school's key does, so the name is sealed again then.
+async function addrNameStamp(name, tag, schoolEncryptionPublic) {
+  const text = [String(name || ""), tag, addrToBase64(schoolEncryptionPublic)].join("|");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", addrBytes(text)));
+  return Array.from(digest).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 // Ten characters from the same alphabet as a web code: each pass gets its own one-time key.
 function addrNewPassKey() {
