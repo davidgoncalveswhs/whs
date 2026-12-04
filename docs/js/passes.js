@@ -228,11 +228,15 @@ async function addressSchoolKeys(refetch) {
     record = await addressSchoolRecord();
     requireSchoolKeyType(record);
   }
+  // The record is there and staff-made, so from here a failure is about the keys, not about who
+  // is signed in: say so, rather than telling a real staff member they are not staff.
+  const unusable = () => Object.assign(new Error("FAIL"), { reason: "addrkey-open" });
   const shown = addressSchoolPublic(record);
-  if (!shown) return null;
+  if (!shown) throw unusable();
   const secrets = await openStaffBody(fieldValue(record, "dates"));
-  if (!secrets) return null;
+  if (!secrets) throw unusable();
   const keys = await addrSchoolKeysFrom(secrets, shown.encryption, shown.signing);
+  if (!keys) throw unusable();
   // Not kept when the person signed out while this was loading.
   if (keys && sameSession(session)) window._addrSchoolKeys = { keys, at: Date.now() };
   return keys;
@@ -301,7 +305,7 @@ async function lookupPassAddress(studentID) {
   if (blocked.length) {
     const creator = String((record.created && record.created.userRecordName) || "");
     // Without the creator there is no telling whether this is the blocked registration, so don't send.
-    if (!creator) return { state: "error" };
+    if (!creator) return { state: "error", reason: "blocked-unknown" };
     if (blocked.includes(creator)) return { state: "missing" };
   }
   if (String(record.recordType || "") !== "WHSWebProfile") return { state: "broken" };
@@ -566,7 +570,7 @@ async function issuePassFromWeb() {
     const found = await lookupPassAddress(studentID);
     if (found.state === "missing" || found.state === "invalid") throw Object.assign(new Error("CODE"), { code: "CODE" });
     if (found.state === "broken") throw Object.assign(new Error("FAIL"), { reason: "card" });
-    if (found.state !== "found") throw Object.assign(new Error("FAIL"), { reason: "lookup" });
+    if (found.state !== "found") throw Object.assign(new Error("FAIL"), { reason: found.reason === "blocked-unknown" ? "blocked-unknown" : "lookup" });
     // The teacher confirms who the ID was registered as before anything is sent.
     if (!window.confirm(issuePassConfirmText(c, found, studentName))) throw Object.assign(new Error("STOP"), { stopped: true });
     let school = await addressSchoolKeys();
@@ -649,7 +653,7 @@ async function issuePassFromWeb() {
     const stopped = error && error.stopped;
     // A failed send reads the school's keys again next time, in case they were replaced.
     if (!stopped) window._addrSchoolKeys = null;
-    const reasonMessage = ({ lookup: c.issuePassLookupFail, "addrkey-type": c.issuePassKeyWrongType, "inbox-full": c.issuePassInboxFull })[error && error.reason];
+    const reasonMessage = ({ lookup: c.issuePassLookupFail, "addrkey-type": c.issuePassKeyWrongType, "addrkey-open": c.issuePassKeyUnreadable, "blocked-unknown": c.issuePassBlockUnknown, "inbox-full": c.issuePassInboxFull })[error && error.reason];
     const message = stopped ? c.issuePassStopped : (apple ? c.issuePassNeedApple : (staff ? c.issuePassNeedStaff : (badCode ? c.issuePassBadCode : (badCard ? c.issuePassBadCard : (reasonMessage || c.issuePassFail)))));
     setIssuePassError(message);
     showWorkProgress(100, message, "", "", true, "finishIssuePass");
