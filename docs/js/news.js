@@ -243,8 +243,9 @@ async function applyPassIcons(records) {
     for (const part of rawParts) {
       if (part === "whs0.") { broken = true; break; }
       if (String(part).indexOf("whs1.") === 0) {
-        if (!isUsableCode(code)) { broken = true; break; }
-        const open = await openSeal(code, part);
+        const partCode = record._sealKey || code;
+        if (!record._sealKey && !isUsableCode(code)) { broken = true; break; }
+        const open = await openSeal(partCode, part);
         if (!open) { broken = true; break; }
         parts.push(open);
       } else parts.push(part);

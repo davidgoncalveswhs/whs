@@ -14,7 +14,8 @@ async function auditLog(action, passIDs, count) {
     }
     const ids = (passIDs || []).map((id) => String(id || "").trim()).filter(Boolean);
     const actor = String((profile && (profile.displayName || profile.firstName)) || "").slice(0, 80);
-    await restModify({
+    const happened = new Date().toISOString();
+    const send = (late) => restModify({
       recordType: AUDIT_TYPE,
       recordName: "audit." + crypto.randomUUID(),
       fields: {
@@ -22,9 +23,16 @@ async function auditLog(action, passIDs, count) {
         passIDs: { value: ids.slice(0, 60).join(",") },
         count: { value: Number.isFinite(count) ? count : ids.length },
         actor: { value: actor },
-        platform: { value: "web" }
+        platform: { value: late ? "web, sent late, happened " + happened : "web" }
       }
     }, "create");
+    try {
+      await send(false);
+    } catch (_) {
+      // One dropped connection shouldn't leave a hole in the log: try again shortly.
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      await send(true);
+    }
   } catch (_) {}
 }
 // Audit log viewer (administrators only). Entries come straight from CloudKit with the admin's own
@@ -103,7 +111,8 @@ function auditActionLabel(action) {
     revoke_pass: c.auditRevoke,
     clear_log: c.auditClear,
     view_audit: c.auditViewAudit,
-    delete_pass: c.auditDelete
+    delete_pass: c.auditDelete,
+    remove_address: c.auditRemoveAddress
   })[action] || action;
 }
 function paintAuditLog(message) {

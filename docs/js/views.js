@@ -917,7 +917,7 @@ function renderIssuePass() {
         <button class="ghost" type="button" data-action="clearPassSig" style="width:100%;margin-top:8px;">${c.issuePassClearSig}</button>
       </div>
       <label class="sheet-field"><span>${c.issuePassCode}</span>
-        <input id="issueWebCode" type="text" maxlength="12" autocomplete="off" spellcheck="false" placeholder="XXXXX-XXXXX">
+        <input id="issueStudentID" type="text" maxlength="16" autocomplete="off" spellcheck="false" inputmode="numeric">
       </label>
       <p class="muted">${escapeHtml(teacher)}</p>
       <p class="error" id="issuePassError"></p>

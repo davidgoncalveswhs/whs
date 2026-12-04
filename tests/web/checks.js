@@ -125,6 +125,27 @@ window.runWhsChecks = async function runWhsChecks() {
     check(lockedNames.indexOf("whs1.") === 0 && !lockedNames.includes("Jordan") && namesBack.firstName === "Jordan" && namesBack.displayName === "Jordan S", "student names on the school site are locked with the code");
     check((await profileNames({ fields: { nameSeal: { value: lockedNames } } }, "ZZZZZ99999")).firstName === "", "the wrong code can't read the name");
 
+    // Pass address (student ID). The values below were made by the app's code, so these also
+    // prove the website and the app read each other's formats.
+    const addr = {"passID": "03CD00D8-6ED5-42C8-9874-52914FA7B21E", "id": "00123456", "card": "{\"v\":1,\"enc\":\"BFnPjpSL6BnmDPf0WrlPlTckIcMYsUUxviLHrvluTFap5tDQJ67eCu6O5STF8gRxYoHl8RgmMzzZPc0JKGeKY1A=\",\"s\":\"\\/UccdaPDu81biQvT16ZzvsQ6m7\\/60SFBd\\/FFbEEQ6cAySKfND8lXTA4AwPp4Vh\\/Pj78v4rcJj7VIc2URlefatg==\",\"sig\":\"BLepexOe7pjEOBGMdtVJRc9b3+S4Cz6s3QWTGbfaPSO7dWXlmz4PC\\/bnB70jiMYmXVS5QMOIMpg6y8e239gE6l8=\",\"name\":\"whs4.BOTtJHdpFe4wdJ+Hrp+EuehbTIESmleTRYDVxWfzZFhFBqAzTCD4EWbA9BK4JE9j5tPptkCW6YdOtCyN79GA2JlL2rzs9KYvEt1ROVkC+g2rASobgcpsHfFrj6fNQ04vC2jMWZj8J71Mfw==\"}", "passKey": "YTJ3ZQDEJU", "schoolEncPub": "BKXTyCJX0I9+lNiIXj7t6Sfe4mHAOzV/FnZOOSah93srelEWhbIIVz4A2J+L/fwaVgPaT2K2yaEKLMyd48MpGhk=", "studentPub": "BFnPjpSL6BnmDPf0WrlPlTckIcMYsUUxviLHrvluTFap5tDQJ67eCu6O5STF8gRxYoHl8RgmMzzZPc0JKGeKY1A=", "schoolSigPub": "BKh7Ub2j9blY8Gt9Efy3ZMVAQbs3tGOFhmvespCfCIEgNU1XAvIxRvBaVbUmRmHrfQp8YgYVONPPJUBKbi5wWGA=", "studentPriv": "+Ml0mtJLBO1O6fqylIyfqaqlI6vOn54lAD12rtIPMsQ=", "sealedKey": "whs4.BCGhwIpu0QXH6PDG+WxHIcZZ6KY6pz8GhClOt08+r0v0fFDxDI2wbzj2UhcAY8pVdDFVhlToqAOkVhS5PtGanAFaTPhLQHVSeGGqu7oYpTe3agrxLDHHmJS2qXC2zemTD4s+QGJLsw==", "signature": "XBByU/QjKDTPGxQApm1EKtJHokPGareOzV+d3ukQzYqiSPwg0yuuFGIYx5Clm7EkSQ9yYirdlM+hG2F98RNDRw==", "schoolSecrets": "{\"sig\":\"r0SWaXXoiArcgcOgzuygoeYmuClUgL+fYlHLzC6ZWJs=\",\"enc\":\"srxHzTseI20GzLybLwJXhIN3two8M4SeJgXQrT59dbU=\"}", "tag": "49a301bb5d34aca30c1ed930cea880c4"};
+    check(await addrTag(" 00-1234 56 ") === addr.tag && !addr.tag.includes("00123456"), "a student ID gives the same address tag as the app, without the ID in it");
+    check(await addrTag("12") === "" && addrInboxNames(addr.tag).length === 160, "invalid IDs have no address");
+    const addrCard = await addrReadCard(addr.card, addr.tag);
+    check(!!addrCard && addrToBase64(addrCard.encryptionKey) === addr.studentPub, "the website checks an address card signed by the app");
+    check(await addrReadCard(addr.card, await addrTag("9999")) === null, "an address card can't be copied to another ID");
+    const addrSchool = await addrSchoolKeysFrom(addr.schoolSecrets, addrFromBase64(addr.schoolEncPub), addrFromBase64(addr.schoolSigPub));
+    const addrName = addrSchool && addrCard ? await addrOpen(addrCard.name, addrSchool.encryption.privateKey, addrSchool.encryption.publicKey, addrNameContext(addr.tag)) : null;
+    check(!!addrName && new TextDecoder().decode(addrName) === "José Ñandú", "staff can read the name on an address card");
+    const addrTicket = { sealedKey: addr.sealedKey, signature: addr.signature };
+    const addrPriv = addrFromBase64(addr.studentPriv), addrPub = addrFromBase64(addr.studentPub), addrSig = addrFromBase64(addr.schoolSigPub);
+    check(await addrOpenTicket(addrTicket, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === addr.passKey, "the website opens a pass ticket made by the app");
+    check(await addrOpenTicket(addrTicket, "00000000-0000-0000-0000-000000000000", addr.tag, addrPriv, addrPub, addrSig) === "", "a pass ticket can't be reused for another pass");
+    const addrOther = await addrNewKeyPair(true);
+    check(await addrOpenTicket(addrTicket, addr.passID, addr.tag, addrPriv, addrPub, addrOther.publicKey) === "", "a ticket not signed by the school is rejected");
+    const addrMade = addrSchool ? await addrMakeTicket(addr.passID, addr.tag, "ABCDE23456", addrPub, addrSchool) : null;
+    check(!!addrMade && !addrMade.sealedKey.includes("ABCDE23456") && await addrOpenTicket(addrMade, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === "ABCDE23456", "a ticket made on the website opens for the student and hides the key");
+    check(addrNewPassKey().length === 10 && addrNewPassKey() !== addrNewPassKey(), "every pass gets its own key");
+
     // Deleting a profile only reports success when iCloud confirms every record is gone.
     const guest = { key: "ABCDE23456", cloudSaved: true };
     stub("restLookupDetailed", async () => ({ records: [], complete: true, failed: [] }));
