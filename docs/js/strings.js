@@ -11,7 +11,7 @@ const CAMPUS_ARCHIVE = "whs-campus-archive";
 const MANIFEST = "whs-teacher-pass-manifest";
 const CLEARED = "whs-cleared-passes";
 const NEWS_MANIFEST = "whs-news-manifest";
-const LUNCH = "./WHSLunchMenu.pdf?v=2026-11";
+const LUNCH = "./WHSLunchMenu.pdf?v=2026-12";
 const copy = {
   en: {
     welcome: "Welcome",

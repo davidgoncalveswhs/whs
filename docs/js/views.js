@@ -73,7 +73,7 @@ function renderLunch() {
     <div class="card wide" style="max-width:920px;">
       <div class="t">${c.lunchMenu}</div>
       <p class="muted">${c.lunchSub}</p>
-      <iframe class="lunch" title="${c.lunchMenu}" src="./WHSLunchMenu.pdf?v=2026-11"></iframe>
+      <iframe class="lunch" title="${c.lunchMenu}" src="./WHSLunchMenu.pdf?v=2026-12"></iframe>
       <p class="muted"><a href="${LUNCH}" target="_blank" rel="noopener">${c.lunchMenu}</a></p>
     </div>`;
   lunchReady = true;
