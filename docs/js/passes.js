@@ -53,7 +53,38 @@ async function readExact(name) {
   } catch (_) { return null; }
 }
 function indexIDs(record) {
-  return parsePassIDs(record && fieldValue(record, "passIDs"));
+  // A list that staff didn't make is ignored (see isStaffMadeRecord).
+  return record && isStaffMadeRecord(record) ? parsePassIDs(fieldValue(record, "passIDs")) : [];
+}
+// Looks records up by exact name and keeps three answers apart: there, not there, and couldn't
+// tell. `ok` is false when any name couldn't be checked, so a dropped connection never reads as
+// "not there". `records` maps each name that exists to its record.
+async function lookupNamed(names) {
+  const unique = [...new Set((names || []).map((name) => String(name || "").trim()).filter(Boolean))];
+  const out = { ok: !!schoolToken(), records: new Map() };
+  for (let start = 0; start < unique.length && out.ok; start += 150) {
+    const slice = unique.slice(start, start + 150);
+    let rows = null;
+    for (let attempt = 0; attempt < 2 && !rows; attempt += 1) {
+      try {
+        const response = await cloudFetch(restUrl("lookup"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ records: slice.map((recordName) => ({ recordName })) })
+        });
+        const payload = await response.json();
+        if (payload && Array.isArray(payload.records)) rows = payload.records;
+      } catch (_) {}
+    }
+    if (!rows) { out.ok = false; break; }
+    slice.forEach((name) => {
+      const row = rows.find((item) => String((item && item.recordName) || "") === name);
+      const code = String((row && row.serverErrorCode) || "");
+      if (!row || (code && !/NOT_FOUND|UNKNOWN_ITEM/i.test(code))) out.ok = false;
+      else if (!code && row.recordType) out.records.set(name, row);
+    });
+  }
+  return out;
 }
 async function campusHiddenFromWorld(name) {
   const token = schoolToken();
@@ -151,15 +182,29 @@ function addressSchoolPublic(record) {
   if (!encryption || encryption.length !== 65 || !signing || signing.length !== 65) return null;
   return { encryption, signing };
 }
+// The record under the school key's name, or null when there is none. Throws when that couldn't
+// be checked, so a dropped connection is never taken for "no school key yet".
 async function addressSchoolRecord() {
-  const found = await restLookupExact([ADDR_SCHOOL_KEY_NAME]);
-  return found.find((record) => String(record.recordName || "") === ADDR_SCHOOL_KEY_NAME) || null;
+  const looked = await lookupNamed([ADDR_SCHOOL_KEY_NAME]);
+  if (!looked.ok) throw Object.assign(new Error("FAIL"), { reason: "lookup" });
+  return looked.records.get(ADDR_SCHOOL_KEY_NAME) || null;
+}
+// A record of another type under the school key's name isn't the school's: only staff can make
+// WHSTeacherPass records. Staff can't replace it from here, so they are told what to delete.
+function requireSchoolKeyType(record) {
+  if (record && String(record.recordType || "") !== PASS_TYPE) throw Object.assign(new Error("FAIL"), { reason: "addrkey-type" });
 }
 // Both school key pairs, for staff. The first staff device to need them creates them; the private
 // halves are stored encrypted with the staff key, so only enrolled staff can use them.
-async function addressSchoolKeys() {
-  if (window._addrSchoolKeys) return window._addrSchoolKeys;
+// They are kept for a few minutes only, so a replaced key is picked up; `refetch` reads them again now.
+const ADDR_SCHOOL_KEYS_KEPT_MS = 10 * 60 * 1000;
+async function addressSchoolKeys(refetch) {
+  const kept = window._addrSchoolKeys;
+  if (!refetch && kept && Date.now() - kept.at < ADDR_SCHOOL_KEYS_KEPT_MS) return kept.keys;
+  window._addrSchoolKeys = null;
+  const session = profileSession;
   let record = await addressSchoolRecord();
+  requireSchoolKeyType(record);
   if (!record) {
     const fresh = await addrNewSchoolKeys();
     const sealed = await sealStaffBody(addrSchoolSecretsJSON(fresh));
@@ -181,14 +226,62 @@ async function addressSchoolKeys() {
     }
     // Read it back either way: if another staff device made the keys first, use theirs.
     record = await addressSchoolRecord();
+    requireSchoolKeyType(record);
   }
   const shown = addressSchoolPublic(record);
   if (!shown) return null;
   const secrets = await openStaffBody(fieldValue(record, "dates"));
   if (!secrets) return null;
   const keys = await addrSchoolKeysFrom(secrets, shown.encryption, shown.signing);
-  if (keys) window._addrSchoolKeys = keys;
+  // Not kept when the person signed out while this was loading.
+  if (keys && sameSession(session)) window._addrSchoolKeys = { keys, at: Date.now() };
   return keys;
+}
+// The accounts staff have blocked from registering this ID, from the block record an administrator's
+// removal leaves behind. Empty unless the record is the staff-made kind and is for this ID.
+function addrBlockedCreators(record, tag) {
+  if (!record || String(record.recordType || "") !== PASS_TYPE) return [];
+  if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_BLOCK_KIND) return [];
+  if (String(fieldValue(record, "destination") || "") !== tag) return [];
+  return parsePassIDs(fieldValue(record, "passIDs"));
+}
+// Names from an address card are typed by whoever registered the ID, so line breaks and invisible
+// or text-direction characters are taken out before a name is shown.
+function addrCleanName(text) {
+  return String(text || "").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 80);
+}
+function addrNameWords(text) {
+  return String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+}
+// True when two names have no word in common ("Ana Ruiz" and "Ruiz, Ana M." have two). Accents,
+// capitals and order don't count, and a short form matches its long form ("Alex", "Alexander").
+function addrNamesDiffer(first, second) {
+  const a = addrNameWords(first);
+  const b = addrNameWords(second);
+  if (!a.length || !b.length) return false;
+  return !a.some((x) => b.some((y) => x === y || (Math.min(x.length, y.length) >= 3 && (x.startsWith(y) || y.startsWith(x)))));
+}
+// What the teacher is asked before a pass is sent: the name the ID was registered as, when it was
+// registered (with a caution for the first week, as in the app), and a warning when the
+// registration has no name or the name isn't the one the teacher typed.
+const ADDR_RECENT_MS = 7 * 24 * 3600 * 1000;
+function issuePassConfirmText(c, found, typedName, now) {
+  const name = addrCleanName(found && found.name);
+  const typed = addrCleanName(typedName);
+  const lines = [name ? c.issuePassConfirmName.replace("{name}", () => name) : c.issuePassConfirmNoName];
+  const registeredAt = Number(found && found.registeredAt) || 0;
+  if (registeredAt) {
+    const recent = (now || Date.now()) - registeredAt < ADDR_RECENT_MS;
+    const format = recent ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" };
+    const day = new Date(registeredAt).toLocaleDateString(lang === "es" ? "es-US" : "en-US", format);
+    lines.push((recent ? c.issuePassRegisteredRecently : c.issuePassRegisteredOn).replace("{date}", () => day));
+  }
+  if (!name) lines.push(c.issuePassWarnNoName);
+  else if (addrNamesDiffer(name, typed)) {
+    lines.push(c.issuePassWarnNameDiffers.replace("{typed}", () => typed).replace("{name}", () => name));
+  }
+  lines.push(c.issuePassConfirmAsk);
+  return lines.join("\n\n");
 }
 // Finds the student who registered this ID number. The name comes from their address card and
 // can only be read by staff; the teacher checks it before the pass is sent.
@@ -196,35 +289,67 @@ async function lookupPassAddress(studentID) {
   const tag = await addrTag(studentID);
   if (!tag) return { state: "invalid" };
   const name = addrCardRecordName(tag);
-  let record = null;
-  try {
-    record = (await restLookupExact([name])).find((item) => String(item.recordName || "") === name) || null;
-  } catch (_) {
-    return { state: "error" };
-  }
+  const blockName = addrBlockRecordName(tag);
+  const looked = await lookupNamed([name, blockName]);
+  // "error" means it couldn't be checked, which is not the same as nobody having registered the ID.
+  if (!looked.ok) return { state: "error" };
+  const record = looked.records.get(name);
   if (!record) return { state: "missing" };
+  // An administrator removed this account's registration of this ID: it stays removed even if the
+  // same account registers again.
+  const blocked = addrBlockedCreators(looked.records.get(blockName), tag);
+  if (blocked.length) {
+    const creator = String((record.created && record.created.userRecordName) || "");
+    // Without the creator there is no telling whether this is the blocked registration, so don't send.
+    if (!creator) return { state: "error" };
+    if (blocked.includes(creator)) return { state: "missing" };
+  }
   if (String(record.recordType || "") !== "WHSWebProfile") return { state: "broken" };
   if (String(fieldValue(record, "role") || "").toLowerCase() !== ADDR_CARD_ROLE) return { state: "broken" };
   const card = await addrReadCard(fieldValue(record, "nameSeal"), tag);
   if (!card) return { state: "broken" };
   let studentName = "";
   if (card.name) {
-    const school = await addressSchoolKeys();
-    const opened = school
-      ? await addrOpen(card.name, school.encryption.privateKey, school.encryption.publicKey, addrNameContext(tag))
-      : null;
-    if (opened) studentName = new TextDecoder().decode(opened).slice(0, 80);
+    const open = (school) => (school
+      ? addrOpen(card.name, school.encryption.privateKey, school.encryption.publicKey, addrNameContext(tag))
+      : null);
+    const kept = !!window._addrSchoolKeys;
+    let opened = await open(await addressSchoolKeys());
+    // The school's keys may have been replaced since this page read them: read them again once.
+    if (!opened && kept) opened = await open(await addressSchoolKeys(true));
+    if (opened) studentName = addrCleanName(new TextDecoder().decode(opened));
   }
-  return { state: "found", tag, encryptionKey: card.encryptionKey, name: studentName };
+  // CloudKit sets the creation time, so whoever registered the ID can't change it.
+  const registeredAt = Number(record.created && record.created.timestamp) || 0;
+  return { state: "found", tag, encryptionKey: card.encryptionKey, name: studentName, registeredAt };
+}
+// The inbox slots whose pass is revoked, cleared, or no longer there, so their place can go to a
+// new pass. A slot is only offered when that is known for sure; if it can't be checked, none are.
+async function reusableInboxSlots(slots) {
+  const passOf = (slot) => parsePassIDs(fieldValue(slot, "passIDs"))[0] || "";
+  const ids = [...new Set(slots.map(passOf).filter(Boolean))];
+  const looked = await lookupNamed(ids.concat(ids.flatMap((id) => [revokedName(id), tombstoneName(id)]), [CLEARED]));
+  if (!looked.ok) return [];
+  const records = [...looked.records.values()];
+  const staffList = await readExact(CAMPUS_CLEARED);
+  if (staffList) records.push(staffList);
+  const ended = collectRevokedIDs(records);
+  return slots.filter((slot) => {
+    const id = passOf(slot);
+    if (!id || ended.has(id.toLowerCase())) return true;
+    const pass = looked.records.get(id);
+    return !pass || String(pass.recordType || "") !== PASS_TYPE;
+  });
 }
 // Leaves the pass's ticket in one of the student's inbox slots. A slot holds only the pass ID, its
 // key encrypted to the student, and the school's signature: nothing personal.
+// Returns "sent", "full" (every slot holds a pass that may still be wanted, or one this account
+// isn't allowed to replace), or "failed".
 async function deliverPassTicket(passId, tag, ticket) {
   const names = addrInboxNames(tag);
-  if (!names.length || !ticket) return false;
-  let existing = [];
-  try { existing = await restLookupExact(names); } catch (_) { existing = []; }
-  const taken = new Set(existing.map((record) => String(record.recordName || "").toLowerCase()));
+  if (!names.length || !ticket) return "failed";
+  const looked = await lookupNamed(names);
+  const taken = new Set([...looked.records.keys()].map((name) => name.toLowerCase()));
   const fields = {
     kind: { value: "inbox" },
     passIDs: { value: passId },
@@ -236,22 +361,48 @@ async function deliverPassTicket(passId, tag, ticket) {
     if (taken.has(name.toLowerCase())) continue;
     try {
       await createPassRecord({ recordType: PASS_TYPE, recordName: name, fields }, "create");
-      return true;
+      return "sent";
     } catch (error) {
       taken.add(name.toLowerCase());
       if (isAuthError(error)) throw error;
+      // Not allowed to create inbox records at all: the other names would fail the same way.
+      if (/ACCESS_DENIED|PERMISSION/i.test([error && error.code, error && error.message].join(" "))) return "failed";
     }
   }
-  // Every slot is in use: reuse the first one this account is allowed to change.
-  for (const name of names) {
+  if (!looked.ok) return "failed";
+  // Every slot name is used. A slot is never overwritten while its pass may still be wanted: only
+  // one whose pass is revoked, cleared, or gone is reused. A name held by a record of another type
+  // (not made by staff) can't be used at all, so it is skipped rather than written to.
+  const slots = names.map((name) => looked.records.get(name))
+    .filter((slot) => slot && String(slot.recordType || "") === PASS_TYPE);
+  for (const slot of await reusableInboxSlots(slots)) {
+    const record = { recordType: PASS_TYPE, recordName: slot.recordName, fields };
+    // The change tag makes this fail, not overwrite, if someone else reused the slot a moment ago.
+    if (slot.recordChangeTag) record.recordChangeTag = slot.recordChangeTag;
     try {
-      await createPassRecord({ recordType: PASS_TYPE, recordName: name, fields }, "forceUpdate");
-      return true;
+      await createPassRecord(record, slot.recordChangeTag ? "update" : "forceUpdate");
+      return "sent";
     } catch (error) {
       if (isAuthError(error)) throw error;
     }
   }
-  return false;
+  return "full";
+}
+// A pass that was saved but couldn't be delivered is taken back: deleted, or marked revoked when
+// it can't be deleted. If neither worked (no connection), it is tried again before the next pass.
+const unsentPassIDs = [];
+async function removeUnsentPass(id) {
+  let gone = false;
+  try {
+    const payload = await restModifyOps([id, "body." + id].map((recordName) => ({ operationType: "forceDelete", record: { recordName } })));
+    const row = ((payload && payload.records) || []).find((item) => String((item && item.recordName) || "") === id);
+    gone = !!row && (!row.serverErrorCode || /NOT_FOUND|UNKNOWN_ITEM/i.test(String(row.serverErrorCode)));
+  } catch (_) {}
+  if (!gone) {
+    try { gone = !!(await markPassesRevoked([id])); } catch (_) {}
+  }
+  if (!gone && !unsentPassIDs.includes(id)) unsentPassIDs.push(id);
+  return gone;
 }
 // What the student's own profile holds for opening passes sent to their ID number. It is locked
 // with their web code, read fresh each time, and never saved in the browser.
@@ -273,7 +424,12 @@ async function studentAddressAccess(record, code) {
 async function addressedPassKeys(access) {
   const keys = new Map();
   if (!access) return keys;
-  const school = addressSchoolPublic(await addressSchoolRecord());
+  // The app trusts the school key record only when an enrolled staff account created or last
+  // changed it. The website can't copy that check: a student here isn't signed in to iCloud, and
+  // without that CloudKit doesn't let them read the staff list. What is checked is the record type:
+  // only staff can create WHSTeacherPass records, and no other record can take this name.
+  let school = null;
+  try { school = addressSchoolPublic(await addressSchoolRecord()); } catch (_) { school = null; }
   if (!school) return keys;
   let slots = [];
   try { slots = await restLookupExact(addrInboxNames(access.tag)); } catch (_) { slots = []; }
@@ -293,6 +449,8 @@ async function addressedPassKeys(access) {
 }
 async function revealAddressedPass(record, candidates) {
   for (const key of candidates) {
+    // One-time pass keys have their own cache, so they don't push out the student's own code key.
+    await rememberPassKey(key);
     const opened = {};
     let any = false;
     for (const field of ["studentName", "destination", "dates", "teacherName"]) {
@@ -379,6 +537,8 @@ async function issuePassFromWeb() {
     return;
   }
   const renewWindow = window._appleReady && !window._appleNeedsRenew ? null : window.open("", "whsAppleRenew", "width=640,height=720");
+  // The pass ID once anything has been saved for it, until its ticket is delivered.
+  let unsent = "";
   const sendTicket = {};
   window._issuePassSending = sendTicket;
   window._pendingIssuePass = false;
@@ -402,24 +562,33 @@ async function issuePassFromWeb() {
     window._pendingIssuePass = false;
     keepAppleSessionFresh();
     await requireEnrolledStaff();
+    for (const id of unsentPassIDs.splice(0)) await removeUnsentPass(id);
     const found = await lookupPassAddress(studentID);
     if (found.state === "missing" || found.state === "invalid") throw Object.assign(new Error("CODE"), { code: "CODE" });
     if (found.state === "broken") throw Object.assign(new Error("FAIL"), { reason: "card" });
     if (found.state !== "found") throw Object.assign(new Error("FAIL"), { reason: "lookup" });
-    // The teacher confirms who the ID belongs to before anything is sent.
-    const question = found.name ? c.issuePassConfirmName.replace("{name}", found.name) : c.issuePassConfirmNoName;
-    if (!window.confirm(question)) throw Object.assign(new Error("STOP"), { stopped: true });
-    const school = await addressSchoolKeys();
+    // The teacher confirms who the ID was registered as before anything is sent.
+    if (!window.confirm(issuePassConfirmText(c, found, studentName))) throw Object.assign(new Error("STOP"), { stopped: true });
+    let school = await addressSchoolKeys();
     if (!school) throw Object.assign(new Error("STAFF"), { staff: true });
     const recordName = newPassRecordName();
     const teacherName = (profile && (profile.displayName || profile.firstName)) || "WHS";
     const code = passKey;
     showWorkProgress(22, c.issuePassWorking, c.issuePassStepSave, "", false, "finishIssuePass");
+    // Everything that can fail on its own is done before anything is saved: the ticket is built and
+    // checked and the pass is locked first, so no pass is stored that can't be delivered.
+    let ticket = await addrMakeTicket(recordName, found.tag, passKey, found.encryptionKey, school);
+    if (!ticket) {
+      // The school's keys may have been replaced since this page read them: read them again once.
+      school = await addressSchoolKeys(true);
+      ticket = school ? await addrMakeTicket(recordName, found.tag, passKey, found.encryptionKey, school) : null;
+    }
+    if (!ticket) throw Object.assign(new Error("FAIL"), { reason: "ticket" });
     const dataUrl = await compressPassSignature(signature);
-    const bodyOK = await saveStaffPassBody(recordName, { studentName, destination, dates, teacherName, kind, signature: dataUrl });
-    if (!bodyOK) throw Object.assign(new Error("FAIL"), { reason: "body" });
     const fields = {
       kind: { value: kind },
+      // Same marker the app writes, so revoking the pass can find and free its inbox slot.
+      passIDs: { value: "addr." + found.tag },
       studentName: { value: await sealText(code, studentName) },
       destination: { value: await sealText(code, destination) },
       dates: { value: await sealText(code, dates) },
@@ -428,18 +597,21 @@ async function issuePassFromWeb() {
     if (["studentName", "destination", "dates", "teacherName"].some((key) => String(fields[key].value).indexOf("whs1.") !== 0)) {
       throw Object.assign(new Error("FAIL"), { reason: "seal" });
     }
+    unsent = recordName;
+    const bodyOK = await saveStaffPassBody(recordName, { studentName, destination, dates, teacherName, kind, signature: dataUrl });
+    if (!bodyOK) throw Object.assign(new Error("FAIL"), { reason: "body" });
     let saved = await createPassRecord({ recordType: PASS_TYPE, recordName, fields }, "create");
     if (!saved) {
       try { saved = (await fetchByNames(cloudDb(), [recordName]))[0] || null; } catch (_) {}
     }
     if (!saved) throw Object.assign(new Error("FAIL"), { reason: "create" });
-    auditLog("issue_pass", [recordName]);
     showWorkProgress(40, c.issuePassWorking, c.issuePassStepSave, "", false, "finishIssuePass");
     showWorkProgress(55, c.issuePassWorking, c.issuePassStepStudent, "", false, "finishIssuePass");
-    const ticket = await addrMakeTicket(recordName, found.tag, passKey, found.encryptionKey, school);
-    if (!ticket || !(await deliverPassTicket(recordName, found.tag, ticket))) {
-      throw Object.assign(new Error("FAIL"), { reason: "ticket" });
-    }
+    const delivery = await deliverPassTicket(recordName, found.tag, ticket);
+    if (delivery !== "sent") throw Object.assign(new Error("FAIL"), { reason: delivery === "full" ? "inbox-full" : "ticket" });
+    unsent = "";
+    // Logged only once the student has the pass, so the audit log never lists a pass that wasn't sent.
+    auditLog("issue_pass", [recordName]);
     const sealIcon = true;
     showWorkProgress(68, c.issuePassWorking, c.issuePassStepSignature, "", false, "finishIssuePass");
     try {
@@ -465,6 +637,8 @@ async function issuePassFromWeb() {
     window._issuePassBusy = false;
     showWorkProgress(100, c.issuePassDone, "", "", true, "finishIssuePass");
   } catch (error) {
+    // Saved but not delivered: take the pass back so nothing is left that the student never got.
+    if (unsent) await removeUnsentPass(unsent);
     window._issuePassBusy = false;
     const apple = (error && error.apple) || error.message === "APPLE" || isAuthError(error);
     window._pendingIssuePass = !!apple;
@@ -473,7 +647,10 @@ async function issuePassFromWeb() {
     const badCode = error && (error.code === "CODE" || error.message === "CODE");
     const badCard = error && error.reason === "card";
     const stopped = error && error.stopped;
-    const message = stopped ? c.issuePassStopped : (apple ? c.issuePassNeedApple : (staff ? c.issuePassNeedStaff : (badCode ? c.issuePassBadCode : (badCard ? c.issuePassBadCard : c.issuePassFail))));
+    // A failed send reads the school's keys again next time, in case they were replaced.
+    if (!stopped) window._addrSchoolKeys = null;
+    const reasonMessage = ({ lookup: c.issuePassLookupFail, "addrkey-type": c.issuePassKeyWrongType, "inbox-full": c.issuePassInboxFull })[error && error.reason];
+    const message = stopped ? c.issuePassStopped : (apple ? c.issuePassNeedApple : (staff ? c.issuePassNeedStaff : (badCode ? c.issuePassBadCode : (badCard ? c.issuePassBadCard : (reasonMessage || c.issuePassFail)))));
     setIssuePassError(message);
     showWorkProgress(100, message, "", "", true, "finishIssuePass");
   } finally {
@@ -553,13 +730,16 @@ async function loadStudentPasses() {
     // Passes sent to the student's ID number, plus any older ones that were locked with the web code.
     const ownProfile = profiles.find((record) => String(record.recordName || "") === profileName);
     const addressed = await addressedPassKeys(ownProfile ? await studentAddressAccess(ownProfile, key) : null);
-    const ids = [...new Set(profiles.flatMap((record) => parsePassIDs(fieldValue(record, "passIDs")))
+    // Inbox slots and pass links count only when staff made them (their record type shows that).
+    const ids = [...new Set(profiles.filter((record) => record === ownProfile || String(record.recordType || "") === PASS_TYPE)
+      .flatMap((record) => parsePassIDs(fieldValue(record, "passIDs")))
       .concat([...addressed.values()].map((entry) => entry.id)))];
     const packed = await fetchByNames(cloudDb(), ids.concat(ids.flatMap((id) => [revokedName(id), tombstoneName(id)]), [CLEARED]));
     const byName = new Map(packed.map((record) => [String(record.recordName || "").toLowerCase(), record]));
     window._revokedPassIDs = collectRevokedIDs(packed);
     const usable = ids.map((id) => byName.get(id.toLowerCase())).filter((record) => {
       if (!(record && (fieldValue(record, "studentName") || fieldValue(record, "teacherName")))) return false;
+      if (String(record.recordType || "") !== PASS_TYPE) return false;
       if (isPassMarker(record) || passIsRevoked(record)) return false;
       return true;
     });

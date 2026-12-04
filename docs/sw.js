@@ -1,4 +1,4 @@
-const CACHE = "whs-web-v84";
+const CACHE = "whs-web-v85";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
@@ -30,7 +30,8 @@ self.addEventListener("fetch", (event) => {
       caches.open(CACHE).then(async (cache) => {
         const cached = await cache.match(event.request);
         if (cached) return cached;
-        const response = await fetch(event.request);
+        // Ask the server, not the browser's own HTTP cache: an old copy saved here would stay for good.
+        const response = await fetch(event.request, { cache: "no-cache" });
         if (response.ok) cache.put(event.request, response.clone()).catch(() => {});
         return response;
       })

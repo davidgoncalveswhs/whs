@@ -112,7 +112,8 @@ function auditActionLabel(action) {
     clear_log: c.auditClear,
     view_audit: c.auditViewAudit,
     delete_pass: c.auditDelete,
-    remove_address: c.auditRemoveAddress
+    remove_address: c.auditRemoveAddress,
+    lift_address_block: c.auditLiftAddressBlock
   })[action] || action;
 }
 function paintAuditLog(message) {

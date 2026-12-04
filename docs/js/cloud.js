@@ -89,14 +89,23 @@ async function restLookupExact(names) {
 const CODE_KDF_SALT = new TextEncoder().encode("whs-code-v2");
 const CODE_KDF_ROUNDS = 150000;
 const codeKeyCache = new Map();
-function deriveCodeKeys(code) {
+// One-time keys of passes sent to a student ID are kept apart from web codes, so opening a
+// student's passes never pushes their own code's key out of the small cache above. The derivation
+// is the same; only where the result is remembered differs.
+const passKeyCache = new Map();
+const PASS_KEY_CACHE_LIMIT = 32;
+function deriveCodeKeys(code, oneTimePassKey) {
   if (isKeyHandle(code)) return deviceKeyFor(code);
   const compact = normalizeCode(code);
   if (compact.length !== 10) return Promise.resolve(null);
-  if (!codeKeyCache.has(compact)) {
+  if (passKeyCache.has(compact)) return passKeyCache.get(compact);
+  const cache = oneTimePassKey ? passKeyCache : codeKeyCache;
+  if (!cache.has(compact)) {
     const ticket = profileSession;
-    // Keep only a handful of codes in memory; a full cache starts over.
-    if (codeKeyCache.size >= 4) codeKeyCache.clear();
+    // Keep only a handful of codes in memory; a full cache starts over. Pass keys drop the oldest.
+    if (oneTimePassKey) {
+      if (cache.size >= PASS_KEY_CACHE_LIMIT) cache.delete(cache.keys().next().value);
+    } else if (cache.size >= 4) cache.clear();
     const pending = (async () => {
       const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(compact), "PBKDF2", false, ["deriveBits"]);
       const bits = new Uint8Array(await crypto.subtle.deriveBits(
@@ -105,20 +114,27 @@ function deriveCodeKeys(code) {
       const tag = Array.from(bits.slice(32, 48)).map((b) => b.toString(16).padStart(2, "0")).join("");
       return { key, tag };
     })();
-    pending.catch(() => codeKeyCache.delete(compact));
+    pending.catch(() => cache.delete(compact));
     // Finished after a sign-out: hand back the result but don't keep it cached.
-    pending.then(() => { if (!sameSession(ticket) && codeKeyCache.get(compact) === pending) codeKeyCache.delete(compact); }, () => {});
-    codeKeyCache.set(compact, pending);
+    pending.then(() => { if (!sameSession(ticket) && cache.get(compact) === pending) cache.delete(compact); }, () => {});
+    cache.set(compact, pending);
   }
-  return codeKeyCache.get(compact);
+  return cache.get(compact);
+}
+// Remembers a pass's one-time key in the pass key cache, so opening the pass with it (openSeal)
+// doesn't use up a place in the web code cache.
+function rememberPassKey(code) {
+  return deriveCodeKeys(code, true);
 }
 // Forgets one code's keys, e.g. a student's code a teacher typed, or an old code after a reset.
 function forgetCodeKey(code) {
   codeKeyCache.delete(normalizeCode(code));
+  passKeyCache.delete(normalizeCode(code));
 }
 // Drops every cached code key, e.g. on sign-out.
 function forgetCodeKeys() {
   codeKeyCache.clear();
+  passKeyCache.clear();
   deviceKeys.clear();
 }
 async function sealKey(code) {
@@ -582,6 +598,13 @@ function isPassMarker(record) {
   if (kind === "cleared" || kind === "revoked" || kind === "news" || kind === "newsimg" || kind === "webpass" || kind === "passimg" || kind === "inbox" || kind === "staffgate" || kind === "wipegate" || kind === "staffuser" || kind === "manifest" || kind === "body" || kind === "nfchomework" || kind === "nfccourse") return true;
   return false;
 }
+// Only staff can create WHSTeacherPass and WHSCampusLog records, and a record name can be used by
+// one record type only. Any signed-in Apple Account can create a WHSWebProfile under a name nobody
+// has used, so a marker, list, or pass of any other type proves nothing and is ignored.
+function isStaffMadeRecord(record) {
+  const type = String((record && record.recordType) || "");
+  return type === PASS_TYPE || type === CAMPUS_TYPE;
+}
 function isRevokedFlag(record) {
   const raw = String(fieldValue(record, "revoked") || "").trim().toLowerCase();
   return raw === "1" || raw === "true" || raw === "yes" || raw === "revoked";
@@ -589,6 +612,7 @@ function isRevokedFlag(record) {
 function collectClearedIDs(records) {
   const out = new Set();
   (records || []).forEach((record) => {
+    if (!isStaffMadeRecord(record)) return;
     const id = String(record.recordName || "");
     const key = id.toLowerCase();
     const kind = String(fieldValue(record, "kind") || "").toLowerCase();
@@ -602,6 +626,7 @@ function collectClearedIDs(records) {
 function collectRevokedIDs(records) {
   const out = new Set();
   (records || []).forEach((record) => {
+    if (!isStaffMadeRecord(record)) return;
     const id = String(record.recordName || "");
     const key = id.toLowerCase();
     const kind = String(fieldValue(record, "kind") || "").toLowerCase();
@@ -616,7 +641,7 @@ function collectRevokedIDs(records) {
 }
 function passIsRevoked(record) {
   const id = passRecordName(record).toLowerCase();
-  if (isRevokedFlag(record)) return true;
+  if (isRevokedFlag(record) && isStaffMadeRecord(record)) return true;
   return !!(window._revokedPassIDs && window._revokedPassIDs.has(id));
 }
 async function ckDeleteNames(names) {

@@ -6,6 +6,7 @@ const ADDR_MAX_ID = 12;
 const ADDR_CARD_ROLE = "address";
 const ADDR_SCHOOL_KEY_NAME = "whs-address-key";
 const ADDR_SCHOOL_KEY_KIND = "addrkey";
+const ADDR_BLOCK_KIND = "addrblock";
 const ADDR_SEALED_PREFIX = "whs4.";
 const ADDR_TAG_SALT = new TextEncoder().encode("whs-addr-v1");
 const ADDR_TAG_ROUNDS = 150000;
@@ -19,9 +20,13 @@ function addrToBase64(bytes) {
   for (let i = 0; i < view.length; i += 1) binary += String.fromCharCode(view[i]);
   return btoa(binary);
 }
+// Strict on purpose: standard alphabet, padded, no spaces or line breaks. The app's decoder refuses
+// anything else, so the website must too or the two could disagree about the same card or ticket.
 function addrFromBase64(text) {
   try {
-    const binary = atob(String(text || ""));
+    const raw = String(text || "");
+    if (raw.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(raw)) return null;
+    const binary = atob(raw);
     const out = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
     return out;
@@ -67,8 +72,16 @@ async function addrTag(rawID) {
   addrTagCache.set(id, tag);
   return tag;
 }
+// The cache is keyed by the ID numbers a teacher typed, so it is emptied at sign-out.
+function addrForgetTags() {
+  addrTagCache.clear();
+}
 function addrCardRecordName(tag) {
   return addrIsTag(tag) ? "addr.v1." + tag : "";
+}
+// Where staff list the accounts whose registration of this ID an administrator removed.
+function addrBlockRecordName(tag) {
+  return addrIsTag(tag) ? "addrblock.v1." + tag : "";
 }
 function addrInboxNames(tag) {
   if (!addrIsTag(tag)) return [];
@@ -86,6 +99,15 @@ function addrPrivateJwk(privateBytes, publicBytes) {
     x: addrBase64Url(publicBytes.slice(1, 33)),
     y: addrBase64Url(publicBytes.slice(33, 65))
   };
+}
+// A private key ready to use. Raw bytes are imported so they can't be read back out of the browser;
+// a key that was already imported is used as it is. Null when the bytes aren't a P-256 key pair.
+async function addrPrivateKey(privateBytes, publicBytes, signing) {
+  if (typeof CryptoKey !== "undefined" && privateBytes instanceof CryptoKey) return privateBytes;
+  const jwk = addrPrivateJwk(privateBytes, publicBytes);
+  if (!jwk) return null;
+  return crypto.subtle.importKey("jwk", jwk,
+    signing ? { name: "ECDSA", namedCurve: "P-256" } : { name: "ECDH", namedCurve: "P-256" }, false, signing ? ["sign"] : ["deriveBits"]);
 }
 async function addrNewKeyPair(signing) {
   const algorithm = signing ? { name: "ECDSA", namedCurve: "P-256" } : { name: "ECDH", namedCurve: "P-256" };
@@ -120,17 +142,17 @@ async function addrSeal(plainBytes, recipientPublic, context) {
     return "";
   }
 }
-// The plain bytes, or null when it can't be opened with this key and context.
+// The plain bytes, or null when it can't be opened with this key and context. The private key is
+// raw bytes or an imported key (see addrPrivateKey).
 async function addrOpen(sealed, privateBytes, publicBytes, context) {
   try {
     const text = String(sealed || "");
     if (text.indexOf(ADDR_SEALED_PREFIX) !== 0) return null;
     const blob = addrFromBase64(text.slice(ADDR_SEALED_PREFIX.length));
     if (!blob || blob.length <= 65 + 12 + 16) return null;
-    const jwk = addrPrivateJwk(privateBytes, publicBytes);
-    if (!jwk) return null;
+    const mine = await addrPrivateKey(privateBytes, publicBytes, false);
+    if (!mine) return null;
     const senderPublic = blob.slice(0, 65);
-    const mine = await crypto.subtle.importKey("jwk", jwk, { name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
     const sender = await crypto.subtle.importKey("raw", senderPublic, { name: "ECDH", namedCurve: "P-256" }, false, []);
     const key = await addrSealKey(mine, sender, senderPublic, publicBytes);
     return new Uint8Array(await crypto.subtle.decrypt(
@@ -142,9 +164,8 @@ async function addrOpen(sealed, privateBytes, publicBytes, context) {
 // ECDSA P-256 with SHA-256; the signature is 64 bytes (r then s), base64.
 async function addrSign(message, privateBytes, publicBytes) {
   try {
-    const jwk = addrPrivateJwk(privateBytes, publicBytes);
-    if (!jwk) return "";
-    const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+    const key = await addrPrivateKey(privateBytes, publicBytes, true);
+    if (!key) return "";
     return addrToBase64(new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, addrBytes(message))));
   } catch (_) {
     return "";
@@ -171,12 +192,15 @@ async function addrReadCard(json, tag) {
     if (!addrIsTag(tag)) return null;
     const card = JSON.parse(String(json || ""));
     if (!card || card.v !== 1) return null;
+    // The app's decoder needs all four to be text, and "name" to be there even when it is empty.
+    if (["enc", "sig", "name", "s"].some((field) => typeof card[field] !== "string")) return null;
     const enc = addrFromBase64(card.enc);
     const signer = addrFromBase64(card.sig);
     if (!enc || enc.length !== 65 || !signer) return null;
-    const name = String(card.name || "");
-    if (!(await addrVerify(card.s, addrCardMessage(tag, card.enc, card.sig, name), signer))) return null;
-    return { enc: card.enc, sig: card.sig, name, s: card.s, encryptionKey: enc };
+    // 65 bytes aren't enough: it has to be a real P-256 point, or nothing could be encrypted to it.
+    await crypto.subtle.importKey("raw", enc, { name: "ECDH", namedCurve: "P-256" }, false, []);
+    if (!(await addrVerify(card.s, addrCardMessage(tag, card.enc, card.sig, card.name), signer))) return null;
+    return { enc: card.enc, sig: card.sig, name: card.name, s: card.s, encryptionKey: enc };
   } catch (_) {
     return null;
   }
@@ -201,8 +225,11 @@ async function addrMakeTicket(passID, tag, passKey, studentPublic, school) {
   if (!addrIsTag(tag) || !school) return null;
   const sealedKey = await addrSeal(addrBytes(passKey), studentPublic, addrPassKeyContext(passID, tag));
   if (!sealedKey) return null;
-  const signature = await addrSign(addrTicketMessage(passID, tag, sealedKey), school.signing.privateKey, school.signing.publicKey);
-  return signature ? { sealedKey, signature } : null;
+  const message = addrTicketMessage(passID, tag, sealedKey);
+  const signature = await addrSign(message, school.signing.privateKey, school.signing.publicKey);
+  // Checked the way the student's device will check it, so a ticket that wouldn't be accepted is never sent.
+  if (!signature || !(await addrVerify(signature, message, school.signing.publicKey))) return null;
+  return { sealedKey, signature };
 }
 // The pass's one-time key, or "" unless the ticket was signed by the school and opens with this student's key.
 async function addrOpenTicket(ticket, passID, tag, studentPrivate, studentPublic, schoolSigningPublic) {
@@ -221,12 +248,15 @@ function addrSchoolSecretsJSON(school) {
   return JSON.stringify({ enc: addrToBase64(school.encryption.privateKey), sig: addrToBase64(school.signing.privateKey) });
 }
 // Rebuilds the key pairs and checks each private key really belongs to the public key everyone else sees.
+// The private halves come back as imported keys the page can use but not read, not as raw bytes.
 async function addrSchoolKeysFrom(secretsJSON, encryptionPublic, signingPublic) {
   try {
     const secrets = JSON.parse(String(secretsJSON || ""));
-    const enc = addrFromBase64(secrets.enc);
-    const sig = addrFromBase64(secrets.sig);
-    if (!enc || !sig || !encryptionPublic || !signingPublic) return null;
+    if (!secrets || typeof secrets.enc !== "string" || typeof secrets.sig !== "string") return null;
+    if (!encryptionPublic || !signingPublic) return null;
+    const enc = await addrPrivateKey(addrFromBase64(secrets.enc), encryptionPublic, false);
+    const sig = await addrPrivateKey(addrFromBase64(secrets.sig), signingPublic, true);
+    if (!enc || !sig) return null;
     const school = {
       encryption: { privateKey: enc, publicKey: encryptionPublic },
       signing: { privateKey: sig, publicKey: signingPublic }

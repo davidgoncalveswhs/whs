@@ -158,7 +158,7 @@ async function loadPasses() {
     window._revokedPassIDs = collectRevokedIDs([...seen.values()]);
     window._clearedPassIDs = collectClearedIDs([...seen.values()]);
     const usable = [...seen.values()].filter((r) => {
-      if (isPassMarker(r)) return false;
+      if (isPassMarker(r) || String(r.recordType || "") !== PASS_TYPE) return false;
       const id = passRecordName(r).toLowerCase();
       if (window._clearedPassIDs && window._clearedPassIDs.has(id)) return false;
       return !!(fieldValue(r, "studentName") || fieldValue(r, "teacherName"));

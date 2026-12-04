@@ -632,6 +632,9 @@ function forgetLocalProfile(fromOtherTab) {
   window._passWipeProof = "";
   window._passRecords = {};
   window._staffKeyPromise = null;
+  // The school's pass address keys and the ID numbers typed on this device go too.
+  window._addrSchoolKeys = null;
+  addrForgetTags();
   window._passLogList = [];
   window._revokedPassIDs = new Set();
   window._clearedPassIDs = new Set();
