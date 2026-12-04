@@ -22,9 +22,10 @@
   <script src="./ck-public.js?v=28"></script>
   <style>
     :root {
-      /* WCAG 2.1 AA: text and buttons need 4.5:1 contrast. This is the closest WHS orange that passes
-         (white text on it, and it as text on white or the soft tint). The brighter orange measured about 2.9:1. */
-      --orange: #B05612;
+      /* The same orange as the iPhone app's accent colour. It does not reach 4.5:1 against white, so
+         the darker shade that does is used when the visitor asks for more contrast (see below), as
+         the app does under Increase Contrast. */
+      --orange: #E87722;
       --ink: #000;
       --muted: #6E6E73;
       --line: rgba(0,0,0,0.08);
@@ -45,6 +46,7 @@
     @font-face { font-family: "SF Pro Display"; src: local("SF Pro Display Semibold"), local("SFProDisplay-Semibold"); font-weight: 600; font-style: normal; }
     @font-face { font-family: "SF Pro Display"; src: local("SF Pro Display Bold"), local("SFProDisplay-Bold"); font-weight: 700; font-style: normal; }
     @font-face { font-family: "SF Pro Display"; src: local("SF Pro Display Heavy"), local("SFProDisplay-Heavy"); font-weight: 800; font-style: normal; }
+    @media (prefers-contrast: more) { :root { --orange: #B05612; } }
     * { box-sizing: border-box; }
     html, body { margin: 0; min-height: 100%; }
     body {
@@ -253,7 +255,7 @@
     }
     .ql-count { font-size: 15px; font-weight: 500; font-variant-numeric: tabular-nums; }
     .ql-track { height: 2px; background: rgba(0,0,0,0.16); }
-    .ql-fill { height: 2px; background: #eb6114; width: 0; }
+    .ql-fill { height: 2px; background: var(--orange); width: 0; }
     .ql-body { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; }
     .ql-prompt {
       font-family: var(--font-display); font-size: 22px; font-weight: 400;
@@ -274,7 +276,7 @@
     .ql-opt.bad { background: rgba(199,46,41,0.16); border-color: #c72e29; }
     .ql-opt.dim { opacity: 0.45; }
     .ql-go {
-      display: block; width: calc(100% - 36px); margin: 8px 18px 0; background: #eb6114;
+      display: block; width: calc(100% - 36px); margin: 8px 18px 0; background: var(--orange);
       color: #fff; border-radius: 12px; padding: 14px; font-weight: 600;
     }
     .ql-summary { text-align: center; padding: 48px 24px; }
@@ -460,7 +462,7 @@
     .sheet-field { margin: 0 0 12px; }
     .sheet-field span { display: block; font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
     .wipe-track { height: 10px; background: #ececec; border-radius: 99px; overflow: hidden; margin: 14px 0 8px; }
-    .wipe-fill { height: 100%; width: 0; background: #eb6114; border-radius: 99px; transition: width 0.2s ease; }
+    .wipe-fill { height: 100%; width: 0; background: var(--orange); border-radius: 99px; transition: width 0.2s ease; }
     .wipe-pct { font-variant-numeric: tabular-nums; font-weight: 700; }
     .home-steps { margin: 12px 0 0; padding-left: 18px; }
     .home-steps li { margin: 0 0 10px; color: var(--muted); font-size: 15px; }
