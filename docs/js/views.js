@@ -37,7 +37,8 @@ function renderHome() {
       <div class="card wide"><p class="muted" style="margin:0;">${c.dashParent}</p></div>
       ${dashCard("news", c.openNews, "")}
       ${dashCard("lunch", c.openLunch, "")}
-      ${dashCard("contacts", c.openContacts, "")}`;
+      ${dashCard("contacts", c.openContacts, "")}
+      ${dashCard("dates", c.importantDates, "")}`;
   } else if (showPassMenu()) {
     cards = `
       <button class="card action hero-pass wide" type="button" data-go="passes">
@@ -118,6 +119,7 @@ function renderMore() {
       ${staffWait}
       ${adminTools}
       ${guestWebCodeCard() ? `<p class="section">${c.morePasses}</p>${guestWebCodeCard()}` : ""}
+      ${schoolSection()}
       <p class="section">${c.moreDevice}</p>
       ${isGuest() ? guestHomeCard().replace('class="card action"', 'class="card action wide"') : ""}
       <div class="card wide"><div class="t">${c.language}</div>${languagePicker()}</div>

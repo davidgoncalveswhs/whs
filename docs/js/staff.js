@@ -676,6 +676,7 @@ function renderRegister() {
   document.getElementById("view-register").innerHTML = `<div class="dash">
     <div class="toolbar"><button class="ghost" type="button" data-view="more">${c.back}</button><button class="ghost" type="button" data-go="issuepass">${c.issuePass}</button></div>
     ${staffRegisterCard()}
+    ${canLiftAddressBlock() ? liftBlockCard() : ""}
   </div>`;
   cleanUpAddressGrants(false);
 }
@@ -690,6 +691,58 @@ function staffRegisterCard() {
       <button class="primary" type="button" data-action="staffRegisterId" id="staffRegisterId">${c.staffRegButton}</button>
       <div id="staffRegNext"></div>
     </div>`;
+}
+// Administrators only (CloudKit enforces it too): lets accounts an administrator removed from an
+// ID number register it again. The app does the same under Student IDs.
+function canLiftAddressBlock() {
+  return verifiedStaffRole() === "administrator";
+}
+function liftBlockCard() {
+  const c = t();
+  return `<div class="card wide">
+      <b>${c.liftBlockTitle}</b>
+      <p class="muted" style="margin:6px 0 12px;">${c.liftBlockBody}</p>
+      <label class="sheet-field"><span>${c.staffRegID}</span><input id="liftBlockID" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"></label>
+      <p class="error" id="liftBlockError" role="alert"></p>
+      <button class="ghost" type="button" data-action="liftAddressBlock" id="liftBlockBtn" style="width:100%;">${c.liftBlockCheck}</button>
+    </div>`;
+}
+async function liftAddressBlockAction() {
+  if (window._liftBlockBusy || !canLiftAddressBlock()) return;
+  const c = t();
+  const input = document.getElementById("liftBlockID");
+  const err = document.getElementById("liftBlockError");
+  const button = document.getElementById("liftBlockBtn");
+  const show = (text, good) => { if (err) { err.className = good ? "ok" : "error"; err.textContent = text; } };
+  const id = String((input && input.value) || "").trim();
+  if (!addrValidID(id)) {
+    show(c.studentIdInvalid, false);
+    return;
+  }
+  // Opened now, while this is still the click, in case Apple has to be asked again.
+  const renewWindow = window._appleReady && !window._appleNeedsRenew ? null : window.open("", "whsAppleRenew", "width=640,height=720");
+  window._liftBlockBusy = true;
+  if (button) { button.disabled = true; button.textContent = c.studentIdWorking; }
+  show("", false);
+  let state = "unavailable";
+  try {
+    await ensureCloud();
+    if (!(await ensureSavedStaffSession(renewWindow))) state = "needsApple";
+    else {
+      const count = await addressBlockCount(id);
+      if (count === null) state = "unavailable";
+      else if (count === 0) state = "none";
+      else if (!(await askSheet(c.liftBlockConfirmTitle, c.liftBlockConfirm(count), c.liftBlockButton(count)))) state = "stopped";
+      else state = await liftAddressBlock(id);
+    }
+  } catch (_) { state = "unavailable"; }
+  window._liftBlockBusy = false;
+  if (button) { button.disabled = false; button.textContent = c.liftBlockCheck; }
+  if (state === "lifted" && input) input.value = "";
+  show({
+    lifted: c.liftBlockDone, none: c.liftBlockNone, stopped: "", invalid: c.studentIdInvalid,
+    needsApple: c.staffRegNeedApple, notAdmin: c.liftBlockNotAdmin
+  }[state] ?? c.liftBlockFail, state === "lifted" || state === "none");
 }
 async function staffRegisterAction() {
   if (window._staffRegBusy || !canIssuePass()) return;
@@ -814,7 +867,7 @@ function applyChrome() {
   // Home greets the person; every other screen is titled with its own name, as in the app.
   const screenTitles = {
     news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
-    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, mypasses: c.passesTile,
+    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, mypasses: c.passesTile,
     swipe: c.swipe, classes: c.classes, class: c.classes, study: c.classes
   };
   const screenTitle = (signedIn() && screenTitles[view]) || "";
@@ -887,7 +940,7 @@ function applyChrome() {
   const tabHome = {
     class: "classes", study: "classes",
     news: "home", lunch: "home", swipe: "home", mypasses: "home",
-    passes: "more", issuepass: "more", register: "more", audit: "more"
+    passes: "more", issuepass: "more", register: "more", audit: "more", dates: "more"
   };
   const tabOn = (id) => (tabHome[view] || view) === id;
   tabs.innerHTML = `<button type="button" class="web-mark" data-go="home"><img src="./app-icon-192.png" alt=""><span>WHS WebView</span></button>` + tabItems.map(([id, ico, label]) => `<button type="button" data-view="${id}" class="${tabOn(id) ? "on" : ""}"${tabOn(id) ? ' aria-current="page"' : ""}><span class="ico">${ico}</span>${label}</button>`).join("");
@@ -897,7 +950,7 @@ function show(id) {
   view = id;
   if (id !== "study") document.body.classList.remove("ql-open");
   closeSheet();
-  ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
+  ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "dates", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
     const node = document.getElementById("view-" + name);
     if (node) node.classList.toggle("hidden", name !== id);
   });
@@ -987,4 +1040,5 @@ function show(id) {
     }
     renderRegister();
   }
+  if (id === "dates") renderDates();
 }

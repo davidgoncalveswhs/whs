@@ -247,22 +247,73 @@ async function addressSchoolKeys(refetch) {
 // name. Empty when there is none, it isn't trusted, or it no longer opens. Null when that couldn't
 // be checked, which callers treat as "don't go ahead".
 async function addressBlocks() {
+  const list = await addressBlockList();
+  return list ? list.blocks : null;
+}
+// The block list with the record it came from: { record, blocks }. `record` is null when there is
+// no usable list (none saved, or one that isn't trusted); null overall when that couldn't be checked.
+async function addressBlockList() {
   const looked = await lookupNamed([ADDR_BLOCKS_NAME]);
   if (!looked.ok) return null;
   const record = looked.records.get(ADDR_BLOCKS_NAME);
-  if (!record || String(record.recordType || "") !== PASS_TYPE) return [];
-  if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_BLOCK_KIND) return [];
+  const nothing = { record: null, blocks: [] };
+  if (!record || String(record.recordType || "") !== PASS_TYPE) return nothing;
+  if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_BLOCK_KIND) return nothing;
   const writers = [record.created && record.created.userRecordName, record.modified && record.modified.userRecordName]
     .map((user) => String(user || "")).filter(Boolean);
   if (!writers.length) return null;
   for (const user of [...new Set(writers)]) {
     const role = await fetchStaffRole(user);
     if (role.state === "error") return null;
-    if (role.state !== "staff" || role.role !== "administrator") return [];
+    if (role.state !== "staff" || role.role !== "administrator") return nothing;
   }
   const stored = String(fieldValue(record, "dates") || "");
-  if (!isStaffSealed(stored)) return [];
-  return addrBlocksFrom(await openStaffBody(stored, ADDR_BLOCKS_NAME, "dates"));
+  if (!isStaffSealed(stored)) return nothing;
+  return { record, blocks: addrBlocksFrom(await openStaffBody(stored, ADDR_BLOCKS_NAME, "dates")) };
+}
+// How many accounts are blocked from registering this ID. Null when that couldn't be checked.
+async function addressBlockCount(rawID) {
+  const list = await addressBlockList();
+  return list ? addrBlockedUsers(rawID, list.blocks).length : null;
+}
+// Takes this ID's entries off the block list, so the accounts removed from it count again.
+// Administrators only; CloudKit enforces that too. Same as WHSPassAddressCloud.adminLiftBlock.
+// Returns "lifted", "none" (nothing was blocked), "invalid", "needsApple", "notAdmin" or "unavailable".
+async function liftAddressBlock(rawID) {
+  const id = addrCompactID(rawID);
+  if (!addrValidID(id)) return "invalid";
+  if (!ckWebAuthToken()) return "needsApple";
+  try {
+    // Asked of CloudKit now, not taken from what this page remembers.
+    const role = await fetchStaffRole();
+    if (role.state === "error") return "unavailable";
+    if (role.state !== "staff" || role.role !== "administrator") return "notAdmin";
+    const list = await addressBlockList();
+    if (!list) return "unavailable";
+    const left = list.blocks.filter((item) => item.i !== id);
+    if (left.length === list.blocks.length) return "none";
+    // Both saves name the version that was read, so they fail if another administrator changed
+    // the list meanwhile and no entry is lost.
+    const tag = String(list.record.recordChangeTag || "");
+    if (!tag) return "unavailable";
+    let operation = null;
+    if (left.length) {
+      const sealed = await sealStaffBody(JSON.stringify(left), ADDR_BLOCKS_NAME, "dates");
+      if (sealed.indexOf(STAFF_BODY_PREFIX) !== 0) return "unavailable";
+      operation = { operationType: "update", record: { recordType: PASS_TYPE, recordName: ADDR_BLOCKS_NAME, recordChangeTag: tag,
+        fields: { kind: { value: ADDR_BLOCK_KIND }, dates: { value: sealed } } } };
+    } else {
+      operation = { operationType: "delete", record: { recordName: ADDR_BLOCKS_NAME, recordChangeTag: tag } };
+    }
+    const response = await restModifyOps([operation]);
+    const row = response && Array.isArray(response.records) ? response.records[0] : null;
+    if (!row || row.serverErrorCode) return "unavailable";
+    auditLog("lift_address_block", [], 1);
+    return "lifted";
+  } catch (error) {
+    if (error && (error.apple || isAuthError(error))) return "needsApple";
+    return "unavailable";
+  }
 }
 // Every card staff can open, by ID number: Map of ID -> [{ record, card, name, creator, createdAt }].
 // Reading it means fetching every slot, so it is kept for a few minutes (in memory only, and

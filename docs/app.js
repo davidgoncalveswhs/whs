@@ -298,6 +298,7 @@ document.body.addEventListener("click", (event) => {
     if (name === "auditMore") loadAuditLog(false);
     if (name === "auditRefresh") loadAuditLog(true);
     if (name === "staffRegisterId") staffRegisterAction();
+    if (name === "liftAddressBlock") liftAddressBlockAction();
     if (name === "checkSetupCode") checkSetupCode(true);
     if (name === "newSetupCode") newSetupCode();
     if (name === "saveStudentId") studentIDAction(false);

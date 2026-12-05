@@ -693,6 +693,35 @@ window.runWhsChecks = async function runWhsChecks() {
     check((await lookupPassAddress(addr.id)).staffMade === true && lookedUp.staffMade === false, "a lookup says when a staff member made the registration");
     lookWith(true, [cardRecord(""), blockRecord("WHSTeacherPass", "_other")]);
     check((await lookupPassAddress(addr.id)).state === "error", "with a block in place, a registration whose creator isn't known is not used");
+
+    // Lifting a block (administrators): only that ID's entries go, and the save names the version read.
+    const listRecord = (entries, writer = "_admin") => ({ recordName: ADDR_BLOCKS_NAME, recordType: "WHSTeacherPass", recordChangeTag: "tag1", created: { userRecordName: writer }, modified: { userRecordName: writer }, fields: { kind: { value: "addrblock" }, dates: { value: STAFF_BODY_PREFIX + JSON.stringify(entries) } } });
+    let liftOps = [], liftAudits = [], liftAnswer = { records: [{ recordName: ADDR_BLOCKS_NAME }] };
+    stub("restModifyOps", async (ops) => { liftOps = liftOps.concat(ops); return liftAnswer; });
+    stub("sealStaffBody", async (plain, record, field) => (record === ADDR_BLOCKS_NAME && field === "dates" ? STAFF_BODY_PREFIX + plain : ""));
+    stub("auditLog", (action) => { liftAudits.push(action); });
+    stub("ckWebAuthToken", () => "test");
+    lookWith(true, [listRecord([{ u: "_a", i: addr.id }, { u: "_b", i: "7777" }, { u: "_c", i: addr.id }])]);
+    check(await addressBlockCount(addr.id) === 2 && await addressBlockCount("7777") === 1 && await addressBlockCount("8888") === 0, "the block list says how many accounts are blocked from an ID");
+    check(await liftAddressBlock(addr.id) === "notAdmin" && liftOps.length === 0, "only an administrator can lift a block");
+    stub("fetchStaffRole", async (user) => (!user || user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: "none" }));
+    check(await liftAddressBlock("00-1234 56") === "lifted" && liftOps.length === 1 && liftOps[0].operationType === "update" && liftOps[0].record.recordChangeTag === "tag1"
+      && liftOps[0].record.fields.dates.value === STAFF_BODY_PREFIX + JSON.stringify([{ u: "_b", i: "7777" }]) && liftOps[0].record.fields.kind.value === "addrblock"
+      && liftAudits.join() === "lift_address_block", "lifting a block removes only that ID's entries and is written to the audit log");
+    liftOps = []; liftAudits = [];
+    lookWith(true, [listRecord([{ u: "_a", i: addr.id }])]);
+    check(await liftAddressBlock(addr.id) === "lifted" && liftOps.length === 1 && liftOps[0].operationType === "delete" && liftOps[0].record.recordChangeTag === "tag1", "lifting the last block deletes the list");
+    liftOps = []; liftAudits = [];
+    check(await liftAddressBlock("7777") === "none" && await liftAddressBlock("12") === "invalid" && liftOps.length === 0 && liftAudits.length === 0, "an ID with no block, or an invalid one, changes nothing");
+    liftAnswer = { records: [{ recordName: ADDR_BLOCKS_NAME, serverErrorCode: "CONFLICT" }] };
+    check(await liftAddressBlock(addr.id) === "unavailable" && liftAudits.length === 0, "a list another administrator changed meanwhile is not overwritten");
+    liftOps = [];
+    lookWith(true, [listRecord([{ u: "_a", i: addr.id }], "_teacher")]);
+    check(await liftAddressBlock(addr.id) === "none" && liftOps.length === 0, "a list administrators didn't write holds no blocks to lift");
+    lookWith(false, []);
+    check(await addressBlockCount(addr.id) === null && await liftAddressBlock(addr.id) === "unavailable" && liftOps.length === 0, "a block list that couldn't be read is left alone");
+    stub("ckWebAuthToken", () => "");
+    check(await liftAddressBlock(addr.id) === "needsApple", "lifting a block needs the Apple sign-in");
     window._addrDirectory = null;
     check(collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSWebProfile", fields: {} }, { recordName: "cleared.P-8", recordType: "WHSWebProfile", fields: {} }]).size === 0
       && collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSTeacherPass", fields: {} }]).has("p-9")
@@ -926,6 +955,44 @@ window.runWhsChecks = async function runWhsChecks() {
     restore();
     profile = null;
     restore();
+
+    // School pages: the same dates and links as the app's More tab.
+    const langBefore = lang;
+    const dayStamps = SCHOOL_DATES.map((row) => row[0]);
+    check(SCHOOL_DATES.length === 32 && dayStamps.join() === dayStamps.slice().sort().join() && dayStamps[0] === "2026-08-31" && dayStamps[31] === "2027-06-14"
+      && SCHOOL_DATES.every((row) => SCHOOL_DATE_TITLES[row[1]] && SCHOOL_DATE_TITLES[row[1]].length === 2 && SCHOOL_DATE_DETAILS[row[2]] && SCHOOL_DATE_DETAILS[row[2]].length === 2), "the school year's 32 dates are in order and worded in both languages");
+    const midYear = schoolDatesSplit(new Date(2026, 11, 4));
+    check(midYear.upcoming.length === 18 && midYear.past.length === 14 && midYear.upcoming[0].day === "2026-12-10" && schoolDatesSplit(new Date(2026, 11, 10)).upcoming[0].day === "2026-12-10"
+      && schoolDatesSplit(new Date(2027, 5, 15)).upcoming.length === 0 && schoolDatesSplit(new Date(2026, 7, 1)).past.length === 0, "dates are split into upcoming (today included) and earlier");
+    lang = "es";
+    check(schoolDates()[2].title === "Día del Trabajo" && schoolDates()[2].details === "No hay clases" && /septiembre/.test(schoolDateLine(schoolDates()[2].date)), "dates read in Spanish");
+    lang = "en";
+    check(schoolDates()[2].title === "Labor Day" && schoolDateLine(schoolDates()[2].date) === "Monday, September 7, 2026", "dates read in English");
+    for (const role of ["student", "parent", "teacher"]) {
+      asRole(role);
+      show("more");
+      const more = document.getElementById("view-more");
+      const links = [...more.querySelectorAll("a.school-link")];
+      check(!!more.querySelector('[data-go="dates"]') && links.length === 3 && links.every((link) => link.target === "_blank" && /noopener/.test(link.rel))
+        && links[0].getAttribute("href") === SCHOOL_HANDBOOK && links[1].href === SCHOOL_GRADUATION_URL && links[2].href === SCHOOL_PROGRAM_URL, "More has the School section for a " + role);
+    }
+    show("dates");
+    const datesView = document.getElementById("view-dates");
+    check(view === "dates" && !datesView.classList.contains("hidden") && datesView.querySelectorAll(".date-row").length === 32 && !!datesView.querySelector('[data-view="more"]'), "the important dates page lists every date");
+    asRole("parent");
+    show("home");
+    check(!!document.querySelector('#view-home [data-go="dates"]'), "a parent's home has the important dates");
+    const handbook = await realFetch(SCHOOL_HANDBOOK, { method: "HEAD" });
+    check(handbook.ok && /pdf/i.test(handbook.headers.get("content-type") || ""), "the handbook PDF is on the site");
+    asRole("administrator");
+    show("register");
+    check(!!document.getElementById("liftBlockID") && !!document.querySelector('[data-action="liftAddressBlock"]'), "an administrator sees the block lifting card");
+    asRole("teacher");
+    show("register");
+    check(!document.getElementById("liftBlockID") && !!document.getElementById("regStudentID"), "a teacher registers IDs but can't lift blocks");
+    lang = langBefore;
+    restore();
+    profile = null;
   } catch (error) {
     failed.push("checks crashed: " + (error && error.message));
   } finally {
