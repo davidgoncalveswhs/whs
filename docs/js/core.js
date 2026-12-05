@@ -981,10 +981,11 @@ function staffRoleRecordName(user) {
   const id = String(user || "").trim();
   return id ? "staff." + id : "";
 }
-async function fetchStaffRole() {
+// The enrolled role of the signed-in account, or of `otherUser` when one is named.
+async function fetchStaffRole(otherUser) {
   if (!ckWebAuthToken()) return { state: "error" };
-  let user = "";
-  try { user = await ckUserRecordName(); } catch (_) { return { state: "error" }; }
+  let user = String(otherUser || "");
+  if (!user) { try { user = await ckUserRecordName(); } catch (_) { return { state: "error" }; } }
   const name = staffRoleRecordName(user);
   if (!name) return { state: "error" };
   try { await ensureCloud(); } catch (_) {}

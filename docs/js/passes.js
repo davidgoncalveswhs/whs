@@ -708,7 +708,8 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
   if (!ckWebAuthToken()) return { state: "needsApple" };
   const session = profileSession;
   try {
-    try { await requireEnrolledStaff(); } catch (error) {
+    let myRole = "";
+    try { myRole = await requireEnrolledStaff(); } catch (error) {
       return { state: error && error.apple ? "needsApple" : error && error.staff ? "notStaff" : "unavailable" };
     }
     await cleanUpAddressGrants(false);
@@ -723,9 +724,21 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
     try { me = await ckUserRecordName(); } catch (_) { me = ""; }
     if (!me) return { state: "unavailable" };
     if (addrBlockedCreators(looked.records.get(blockName), tag).includes(me)) return { state: "blocked" };
-    // A card another account made can't be replaced from here (CloudKit refuses it too).
-    const existing = looked.records.get(cardName) || null;
-    if (existing && String((existing.created && existing.created.userRecordName) || "") !== me) return { state: "taken" };
+    // CloudKit lets only its creator change a card. An administrator may delete one that another
+    // staff member made for a website student and start again, so the office can re-register a
+    // student whoever did it first. A card a student's own account made is never replaced here.
+    let existing = looked.records.get(cardName) || null;
+    let replacedOther = false;
+    const maker = existing ? String((existing.created && existing.created.userRecordName) || "") : "";
+    if (existing && maker !== me) {
+      if (myRole !== "administrator" || !maker || String(existing.recordType || "") !== "WHSWebProfile") return { state: "taken" };
+      const made = await fetchStaffRole(maker);
+      if (made.state === "error") return { state: "unavailable" };
+      if (made.state !== "staff") return { state: "taken" };
+      if (!sameSession(session) || !(await deleteOwnRecords([cardName]))) return { state: "unavailable" };
+      existing = null;
+      replacedOther = true;
+    }
     let school = null;
     try { school = await addressSchoolKeys(); } catch (_) { school = null; }
     if (!school) return { state: "noKeys" };
@@ -745,6 +758,7 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
     await restModify({ recordType: PASS_TYPE, recordName: grantName,
       fields: { kind: { value: ADDR_GRANT_KIND }, dates: { value: grant } } }, looked.records.has(grantName) ? "forceUpdate" : "create");
     setTimeout(() => { cleanUpAddressGrants(false); }, ADDR_GRANT_KEPT_MS + 5000);
+    if (replacedOther) auditLog("remove_address", ["addr." + tag], 1);
     auditLog("register_address", ["addr." + tag], 1);
     return { state: "registered" };
   } catch (error) {

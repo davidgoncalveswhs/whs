@@ -333,6 +333,29 @@ window.runWhsChecks = async function runWhsChecks() {
       asRole("teacher"); useCloud();
       who = "_other";
       check((await staffRegisterStudentID(addr.id, "Someone Else", "CCCCC44444")).state === "taken", "a different account can't replace a registration");
+      // An administrator can replace a registration another staff member made, but not a student's own.
+      who = "_admin";
+      stub("requireEnrolledStaff", async () => "administrator");
+      stub("verifiedStaffRole", () => "administrator");
+      stub("fetchStaffRole", async (user) => (user === "_teacher" ? { state: "staff", role: "teacher" } : { state: user === "_down" ? "error" : "none" }));
+      const staffMade = cloud.get(cardName);
+      cloud.set(cardName, { ...staffMade, created: { userRecordName: "_student" } });
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "taken" && cloud.get(cardName).created.userRecordName === "_student", "an administrator can't replace a registration a student's own account made");
+      cloud.set(cardName, { ...staffMade, created: { userRecordName: "_down" } });
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "unavailable" && cloud.has(cardName), "nothing is replaced when the other account can't be checked");
+      cloud.set(cardName, staffMade);
+      // The stand-in database lets only the creator delete; an administrator may delete any record.
+      stub("restModifyOps", async (ops) => ({ records: ops.map((op) => { cloud.delete(op.record.recordName); return { recordName: op.record.recordName, deleted: true }; }) }));
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "registered" && cloud.get(cardName).created.userRecordName === "_admin", "an administrator can re-register an ID another staff member registered");
+      const adminCard = await addrReadCard(fieldValue(cloud.get(cardName), "nameSeal"), tag);
+      asRole("student"); useCloud(); stub("ckWebAuthToken", () => "");
+      forgetLocalAddress();
+      check(await claimAddressGrant("GGGGG88888") === "claimed" && localAddressAccess().pub === adminCard.enc, "the student picks up the key from the administrator's registration");
+      forgetLocalAddress();
+      restore();
+      asRole("teacher"); useCloud();
+      await cleanUpAddressGrants(true);
+      cloud.set(cardName, staffMade);
       who = "_teacher";
       const before = fieldValue(cloud.get(cardName), "nameSeal");
       check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "DDDDD55555")).state === "registered" && fieldValue(cloud.get(cardName), "nameSeal") !== before, "the staff member who registered an ID can register it again with a new code");
@@ -364,7 +387,7 @@ window.runWhsChecks = async function runWhsChecks() {
       check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "FFFFF77777")).state === "invalid", "a student can't register anyone");
       await cleanUpAddressGrants(true);
       window._appleReady = appleWas[0]; window._appleNeedsRenew = appleWas[1];
-      ["QRSTU23456", "AAAAA22222", "BBBBB33333", "CCCCC44444", "DDDDD55555", "EEEEE66666", "FFFFF77777"].forEach(forgetCodeKey);
+      ["QRSTU23456", "AAAAA22222", "BBBBB33333", "CCCCC44444", "DDDDD55555", "EEEEE66666", "FFFFF77777", "GGGGG88888"].forEach(forgetCodeKey);
       restore(); show("home");
     }
 
