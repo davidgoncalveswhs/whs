@@ -828,6 +828,14 @@ function applyChrome() {
   syncGuestRoleFields();
   const guestFinish = document.getElementById("guestFinish");
   if (guestFinish) guestFinish.textContent = c.enter;
+  document.documentElement.lang = lang;
+  const gateLang = document.getElementById("gateLang");
+  if (gateLang) gateLang.innerHTML = languagePicker();
+  const gateBack = document.getElementById("gateBack");
+  if (gateBack) {
+    gateBack.textContent = c.back;
+    gateBack.classList.toggle("hidden", window._gateStep !== "guest" && window._gateStep !== "apple");
+  }
   enterSite.textContent = c.enter;
   const skip = document.getElementById("skipSite");
   if (skip) skip.textContent = c.skip;

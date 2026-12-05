@@ -1,6 +1,26 @@
 // WHS WebView: Profile, roles, and Apple sign-in.
 // Files load in order (see index.html) and share one global scope.
-let lang = localStorage.getItem("whsAdminLang") || "en";
+// The language someone picked here; otherwise the browser's, when that is Spanish.
+function startingLanguage() {
+  let picked = "";
+  try { picked = localStorage.getItem("whsAdminLang") || ""; } catch (_) {}
+  if (picked === "en" || picked === "es") return picked;
+  const wanted = (navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || ""]);
+  return String(wanted[0] || "").toLowerCase().indexOf("es") === 0 ? "es" : "en";
+}
+let lang = startingLanguage();
+function setLanguage(next) {
+  if (next !== "en" && next !== "es") return;
+  lang = next;
+  try { localStorage.setItem("whsAdminLang", lang); } catch (_) {}
+  document.documentElement.lang = lang;
+  applyChrome();
+  if (view) show(view);
+}
+function languagePicker() {
+  const one = (code, label) => `<button type="button" data-lang="${code}" lang="${code}" aria-pressed="${lang === code}" class="${lang === code ? "on" : ""}">${label}</button>`;
+  return `<div class="lang-pick" role="group" aria-label="${escapeHtml(t().language)}">${one("en", "English")}${one("es", "Español")}</div>`;
+}
 let view = "home";
 let configured = false;
 let staff = [];

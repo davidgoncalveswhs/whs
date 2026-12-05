@@ -119,7 +119,8 @@ function renderMore() {
       ${guestWebCodeCard()}
       ${isGuest() ? `${guestHomeCard()}<button class="card action" type="button" data-action="useCode"><div class="t">${c.useCode}</div></button>` : ""}
       ${profile && profile.key && currentRole() === "student" ? `<button class="card action" type="button" data-action="askSignOutOnly"><div class="t">${c.signOutOnly}</div></button>` : ""}
-      <button class="card action" type="button" id="signOutProfile">${c.signOut}</button>
+      <div class="card wide"><div class="t">${c.language}</div>${languagePicker()}</div>
+      <button class="card action" type="button" id="signOutProfile"><div class="t" style="color:var(--danger);">${c.signOut}</div></button>
     </div>`;
   const tokenEl = document.getElementById("token");
   const envEl = document.getElementById("env");
@@ -571,7 +572,7 @@ function renderClassDetail() {
   const classroom = String(course.classroomURL || "").trim();
   const classroomHref = classroom && !/^https?:/i.test(classroom) ? `https://${classroom}` : classroom;
   const edit = canEditClassesOnSite() ? `
-      <button class="ghost" type="button" data-action="editClass" data-class-id="${escapeHtml(course.id)}" style="margin-top:10px;">${c.editClass}</button>
+      <button class="ghost" type="button" data-action="editClass" data-class-id="${escapeHtml(course.id)}" style="width:100%;margin-top:10px;">${c.editClass}</button>
       <button class="ghost" type="button" data-action="askDeleteClass" data-class-id="${escapeHtml(course.id)}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deleteClass}</button>` : "";
   node.innerHTML = `
     <div class="toolbar"><button class="ghost" type="button" data-go="classes">${c.back}</button></div>
@@ -645,7 +646,7 @@ function renderStudy() {
     node.innerHTML = `${back}<p class="muted">${c.readyHint}</p><div class="dash">` + SPANISH_READY_SETS.map((set) => `
       <button class="card action" type="button" data-action="openReadySet" data-set="${escapeHtml(set.id)}">
         <div class="t">${escapeHtml(c[set.nameKey] || set.id)}</div>
-        <div class="s">${set.pairs.length}</div>
+        <div class="s">${c.questionCount(set.pairs.length)}</div>
       </button>`).join("") + `</div>`;
     return;
   }
@@ -759,7 +760,7 @@ function renderLearnQuiz() {
   const progress = ql.finished ? 100 : ((ql.index + (ql.revealed ? 1 : 0)) / Math.max(total, 1)) * 100;
   if (ql.finished) {
     return `<div class="ql">
-      <div class="ql-head"><button class="ql-x" type="button" data-action="qlClose">${"×"}</button><span></span></div>
+      <div class="ql-head"><button class="ql-x" type="button" data-action="qlClose" aria-label="${c.close}">${"×"}</button><span></span></div>
       <div class="ql-track"><div class="ql-fill" style="width:100%"></div></div>
       <div class="ql-summary">
         <div class="t">${c.aspectDone}</div>
@@ -772,7 +773,7 @@ function renderLearnQuiz() {
   const ok = ql.revealed && ql.selected === item.answer;
   return `<div class="ql">
     <div class="ql-head">
-      <button class="ql-x" type="button" data-action="qlClose">${"×"}</button>
+      <button class="ql-x" type="button" data-action="qlClose" aria-label="${c.close}">${"×"}</button>
       <div class="ql-count">${Math.min(ql.index + 1, total)} / ${total}</div>
       <span style="width:36px"></span>
     </div>

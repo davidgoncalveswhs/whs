@@ -297,7 +297,7 @@
       padding: 6px 16px 10px;
     }
     .ql-x {
-      width: 36px; height: 36px; border-radius: 50%; background: rgba(0,0,0,0.10);
+      width: 44px; height: 44px; border-radius: 50%; background: rgba(0,0,0,0.10);
       font-weight: 700;
     }
     .ql-count { font-size: 0.9375rem; font-weight: 500; font-variant-numeric: tabular-nums; }
@@ -321,7 +321,8 @@
     }
     .ql-opt.ok { background: rgba(46,140,82,0.18); border-color: #2e8c52; }
     .ql-opt.bad { background: rgba(199,46,41,0.16); border-color: #c72e29; }
-    .ql-opt.dim { opacity: 0.45; }
+    .ql-opt.ok, .ql-opt.bad { color: inherit; font-weight: 600; }
+    .ql-opt.dim { opacity: 0.55; }
     .ql-go {
       display: block; width: calc(100% - 36px); margin: 8px 18px 0; background: var(--orange);
       color: var(--on-orange); border-radius: 12px; padding: 14px; font-weight: 600;
@@ -429,6 +430,13 @@
       font-family: var(--font-display); font-size: 1.25rem; font-weight: 800; letter-spacing: -0.022em;
     }
     .gate-bar img { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; }
+    #gateLang { text-align: center; margin-top: 6px; }
+    .lang-pick { display: inline-flex; gap: 2px; padding: 2px; margin-top: 10px; border-radius: 999px; background: var(--fill); font-family: var(--font-body, inherit); letter-spacing: 0; }
+    .lang-pick button { min-height: 40px; padding: 8px 14px; border-radius: 999px; font-size: 0.875rem; font-weight: 600; color: var(--muted); background: transparent; }
+    .lang-pick button.on { background: var(--orange); color: var(--on-orange); }
+    .gate-back { display: block; width: 100%; min-height: 44px; margin-top: 8px; background: transparent; color: var(--orange); font-size: 1rem; font-weight: 600; }
+    .gate-apple-step { border-radius: 10px; }
+    @media (prefers-color-scheme: dark) { .apple-auth-button { outline: 1px solid rgba(255,255,255,0.35); outline-offset: 0; } }
     .gate-body { padding: 18px 24px 24px; }
     .gate-title {
       font-family: var(--font-display); font-size: 1.75rem; font-weight: 700;
@@ -492,7 +500,7 @@
 
     .sheet { background: rgba(0,0,0,0.4); display: grid; place-items: center; padding: 24px; }
     .sheet-card { width: min(560px, 100%); background: var(--paper); border-radius: 28px; padding: 22px; }
-    .sheet-field { margin: 0 0 12px; }
+    .sheet-field { display: block; margin: 0 0 14px; }
     .sheet-field span { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
     .wipe-track { height: 10px; background: var(--fill); border-radius: 99px; overflow: hidden; margin: 14px 0 8px; }
     .wipe-fill { height: 100%; width: 0; background: var(--orange); border-radius: 99px; transition: width 0.2s ease; }
@@ -676,6 +684,8 @@
           </div>
           <p class="error" id="appleError"></p>
         </div>
+        <button class="gate-back hidden" type="button" id="gateBack">Back</button>
+        <div id="gateLang"></div>
       </div>
     </div>
   </div>
@@ -685,14 +695,14 @@
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
   <!-- App code, in load order. Each file shares one global scope with the others. -->
-  <script src="./js/strings.js?v=23"></script>
-  <script src="./js/core.js?v=19"></script>
+  <script src="./js/strings.js?v=24"></script>
+  <script src="./js/core.js?v=20"></script>
   <script src="./js/cloud.js?v=16"></script>
   <script src="./js/address.js?v=4"></script>
-  <script src="./js/staff.js?v=20"></script>
-  <script src="./js/views.js?v=19"></script>
+  <script src="./js/staff.js?v=21"></script>
+  <script src="./js/views.js?v=20"></script>
   <script src="./js/passes.js?v=22"></script>
   <script src="./js/news.js?v=17"></script>
-  <script src="./app.js?v=18"></script>
+  <script src="./app.js?v=19"></script>
 </body>
 </html>

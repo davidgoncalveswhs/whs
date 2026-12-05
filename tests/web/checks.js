@@ -391,6 +391,43 @@ window.runWhsChecks = async function runWhsChecks() {
       restore(); show("home");
     }
 
+    // Language: reachable from the sign-in card and from More, and remembered.
+    {
+      const was = lang;
+      asRole("student");
+      show("more"); await sleep(60);
+      const pick = document.querySelector('#view-more [data-lang="es"]');
+      check(!!pick, "More has a language choice");
+      if (pick) pick.click();
+      await sleep(60);
+      check(lang === "es" && localStorage.getItem("whsAdminLang") === "es" && document.documentElement.lang === "es"
+        && document.querySelector('#view-more [data-lang="es"]').getAttribute("aria-pressed") === "true", "choosing Spanish switches the site and is remembered");
+      check(!!document.querySelector('#gateLang [data-lang="en"]'), "the sign-in card has the language choice too");
+      document.querySelector('#gateLang [data-lang="en"]').click(); await sleep(60);
+      check(lang === "en" && document.getElementById("enterSite").textContent === copy.en.enter, "switching back to English works from the sign-in card");
+      const realLanguages = Object.getOwnPropertyDescriptor(Navigator.prototype, "languages");
+      localStorage.removeItem("whsAdminLang");
+      Object.defineProperty(navigator, "languages", { configurable: true, get: () => ["es-MX", "en"] });
+      check(startingLanguage() === "es", "a browser set to Spanish starts in Spanish");
+      Object.defineProperty(navigator, "languages", { configurable: true, get: () => ["en-US", "es"] });
+      check(startingLanguage() === "en", "any other browser starts in English");
+      localStorage.setItem("whsAdminLang", "en");
+      Object.defineProperty(navigator, "languages", { configurable: true, get: () => ["es"] });
+      check(startingLanguage() === "en", "a language chosen here wins over the browser's");
+      delete navigator.languages;
+      if (realLanguages) Object.defineProperty(Navigator.prototype, "languages", realLanguages);
+      if (was === "en") localStorage.removeItem("whsAdminLang"); else localStorage.setItem("whsAdminLang", was);
+      lang = was;
+      // Set-up steps can be left again.
+      const stepWas = window._gateStep;
+      showGuestStep();
+      check(!document.getElementById("gateBack").classList.contains("hidden"), "the set-up step has a Back button");
+      document.getElementById("gateBack").click(); await sleep(40);
+      check(window._gateStep === "pair" && document.getElementById("gateBack").classList.contains("hidden") && !document.getElementById("gatePair").classList.contains("hidden"), "Back returns to the code entry");
+      window._gateStep = stepWas;
+      restore(); applyChrome(); show("home");
+    }
+
     // Each screen is titled with its own name, and a screen opened from a tab keeps that tab lit.
     {
       asRole("student"); showGate();

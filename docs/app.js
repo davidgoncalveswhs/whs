@@ -418,8 +418,9 @@ document.body.addEventListener("click", (event) => {
   if (go) show(go.dataset.go);
   const tab = event.target.closest("button[data-view]");
   if (tab) show(tab.dataset.view);
-  if (event.target.id === "en") { lang = "en"; localStorage.setItem("whsAdminLang", lang); show(view); }
-  if (event.target.id === "es") { lang = "es"; localStorage.setItem("whsAdminLang", lang); show(view); }
+  const picked = event.target.closest("[data-lang]");
+  if (picked) setLanguage(picked.dataset.lang);
+  if (event.target.closest("#gateBack")) { showPairStep(); applyChrome(); }
   if (event.target.id === "signOutProfile" || event.target.closest("#signOutProfile")) {
     confirmRemoveProfile();
   }
