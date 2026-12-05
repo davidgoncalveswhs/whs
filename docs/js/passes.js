@@ -1041,6 +1041,21 @@ function paintStudentPasses(usable) {
   const list = document.getElementById("view-mypasses");
   const tileSub = document.getElementById("passTileSub");
   window._studentPassUsable = usable || [];
+  // A dot on the Home tile until the student has opened the list with these passes in it.
+  const ids = (usable || []).map((record) => String(record.recordName || "")).filter(Boolean);
+  let seen = [];
+  try { seen = JSON.parse(localStorage.getItem("whsSeenPasses") || "[]"); } catch (_) { seen = []; }
+  if (!Array.isArray(seen)) seen = [];
+  if (view === "mypasses") {
+    seen = ids;
+    try { localStorage.setItem("whsSeenPasses", JSON.stringify(seen.slice(0, 200))); } catch (_) {}
+  }
+  const fresh = ids.some((id) => !seen.includes(id));
+  const dot = document.getElementById("passTileDot");
+  if (dot) {
+    dot.classList.toggle("hidden", !fresh);
+    dot.setAttribute("aria-label", fresh ? c.newPass : "");
+  }
   if (tileSub) {
     if (!usable.length) tileSub.textContent = c.noneYet;
     else {

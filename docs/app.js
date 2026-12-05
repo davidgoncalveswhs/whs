@@ -493,6 +493,9 @@ function showGuestStep() {
 function syncGuestRoleFields() {
   const role = normalizeRole((document.getElementById("guestRole") || {}).value);
   const staff = role === "teacher" || role === "administrator";
+  // Staff go on to Apple sign-in; students are finished after this step.
+  const finish = document.getElementById("guestFinish");
+  if (finish) finish.textContent = staff ? t().continueLabel : t().guestSetUp;
   const gradeRow = document.getElementById("guestGradeRow");
   if (gradeRow) gradeRow.classList.toggle("hidden", staff);
   const keepRow = document.getElementById("guestKeepRow");

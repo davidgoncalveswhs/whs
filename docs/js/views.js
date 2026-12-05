@@ -52,7 +52,7 @@ function renderHome() {
     const passTile = `<button class="card action hero-pass wide" type="button" data-go="mypasses">
         <div class="row-item">
           <img class="tile-mark" src="./FlexHallwayMark.png" alt="">
-          <div><div class="t">${c.passesTile}</div><div class="s" id="passTileSub">${c.noneYet}</div></div>
+          <div><div class="t">${c.passesTile}<span class="new-dot hidden" id="passTileDot" role="img"></span></div><div class="s" id="passTileSub">${c.noneYet}</div></div>
           <span class="chev">›</span>
         </div>
       </button>`;
@@ -90,7 +90,8 @@ function renderMore() {
       <div class="card wide">
         <b>${c.openPasses}</b>
         <p class="muted">${canSeePassLog() && currentRole() === "teacher" ? c.dashTeacher : c.dashAdmin}</p>
-        ${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass" style="width:100%;margin-top:8px;">${c.issuePass}</button>` : ""}
+        ${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass" style="width:100%;margin-top:8px;">${c.issuePass}</button>
+        <button class="ghost" type="button" data-go="register" style="width:100%;margin-top:8px;">${c.staffRegTitle}</button>` : ""}
         <button class="ghost" type="button" id="openPasses" style="width:100%;margin-top:8px;">${c.openPasses}</button>
         ${canSeeAuditLog() ? `<button class="ghost" type="button" data-go="audit" style="width:100%;margin-top:8px;">${c.auditOpen}</button>` : ""}
         ${canClearPassLog() ? `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#ddd);">
@@ -116,11 +117,14 @@ function renderMore() {
       <div class="card wide"><div class="more-face">${face}<div><div class="t">${escapeHtml(profile ? profile.displayName : "")}</div><div class="s">${escapeHtml(roleLabel())}</div></div></div></div>
       ${staffWait}
       ${adminTools}
-      ${guestWebCodeCard()}
-      ${isGuest() ? `${guestHomeCard()}<button class="card action" type="button" data-action="useCode"><div class="t">${c.useCode}</div></button>` : ""}
-      ${profile && profile.key && currentRole() === "student" ? `<button class="card action" type="button" data-action="askSignOutOnly"><div class="t">${c.signOutOnly}</div></button>` : ""}
+      ${guestWebCodeCard() ? `<p class="section">${c.morePasses}</p>${guestWebCodeCard()}` : ""}
+      <p class="section">${c.moreDevice}</p>
+      ${isGuest() ? guestHomeCard() : ""}
       <div class="card wide"><div class="t">${c.language}</div>${languagePicker()}</div>
-      <button class="card action" type="button" id="signOutProfile"><div class="t" style="color:var(--danger);">${c.signOut}</div></button>
+      <p class="section">${c.moreLeave}</p>
+      ${isGuest() ? `<button class="card action" type="button" data-action="useCode"><div class="t">${c.useCode}</div><div class="s note">${profile && profile.cloudSaved ? c.useCodeNote : c.useCodeNoteLocal}</div></button>` : ""}
+      ${profile && profile.key && currentRole() === "student" ? `<button class="card action" type="button" data-action="askSignOutOnly"><div class="t">${c.signOutOnly}</div><div class="s note">${profile.cloudSaved || !isGuest() ? c.signOutOnlyNote : c.signOutOnlyNoteLocal}</div></button>` : ""}
+      <button class="card action" type="button" id="signOutProfile"><div class="t" style="color:var(--danger);">${c.signOut}</div><div class="s note">${c.signOutNote}</div></button>
     </div>`;
   const tokenEl = document.getElementById("token");
   const envEl = document.getElementById("env");
@@ -436,7 +440,7 @@ function showClassEditor(existing) {
     <label class="sheet-field"><span>${c.classSubject}</span><input id="classSubject" value="${escapeHtml(course.subject || "")}" autocomplete="off"></label>
     <label class="sheet-field"><span>${c.classTeacher}</span><input id="classTeacher" value="${escapeHtml(course.teacher || "")}" autocomplete="off"></label>
     <label class="sheet-field"><span>${c.classLevel}</span><select id="classLevel">${classOptionList(COURSE_LEVELS, course.courseLevel || "College Prep", levelLabel)}</select></label>
-    <label class="sheet-field"><span>${c.classCategory}</span><select id="classCategory">${classOptionList(CLASS_CATEGORIES, course.category || "Spanish", categoryLabel)}</select></label>
+    <label class="sheet-field"><span>${c.classCategory}</span><select id="classCategory">${course.category ? "" : `<option value="" selected>${c.chooseOne}</option>`}${classOptionList(CLASS_CATEGORIES, course.category || "", categoryLabel)}</select></label>
     <label class="sheet-field"><span>${c.classRoom}</span><input id="classRoom" value="${escapeHtml(course.room || "")}" autocomplete="off"></label>
     <label class="sheet-field"><span>${c.classClassroom}</span><input id="classClassroom" value="${escapeHtml(course.classroomURL || "")}" placeholder="https://classroom.google.com/..." autocomplete="off"></label>
     <p class="error" id="classEditError"></p>
@@ -451,6 +455,10 @@ function saveClassFromSheet() {
   const trimmedTeacher = teacher.trim();
   if (!trimmedSubject || !trimmedTeacher) {
     if (err) err.textContent = t().classNeedInfo;
+    return;
+  }
+  if (!(document.getElementById("classCategory") || {}).value) {
+    if (err) err.textContent = t().classNeedCategory;
     return;
   }
   const id = ((document.getElementById("classEditId") || {}).value || "").trim() || newClassId();
@@ -586,7 +594,7 @@ function renderClassDetail() {
     <div class="dash">${resources.length ? resources.map((resource) => `
       <button class="card action" type="button" data-action="openResource" data-resource="${escapeHtml(resource.id)}" data-class-id="${escapeHtml(course.id)}">
         <div class="t">${escapeHtml(resource.title)}</div>
-        <div class="s">${resource.kind === "phone" ? c.openOnPhone : resource.kind === "readySets" ? c.readyHint : c.classesBody}</div>
+        <div class="s">${resource.kind === "phone" ? c.openOnPhone : resource.kind === "readySets" ? c.readyHint : isGuest() ? c.classesBodyGuest : c.classesBody}</div>
       </button>`).join("") : `<div class="card wide"><p class="muted" style="margin:0;">${c.noResources}</p></div>`}</div>`;
 }
 
@@ -896,6 +904,9 @@ function renderIssuePass() {
   const c = t();
   const today = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
   const teacher = (profile && (profile.displayName || profile.firstName)) || "";
+  // Filled in once, for the student who was just registered.
+  const prefill = window._passPrefill || {};
+  window._passPrefill = null;
   document.getElementById("view-issuepass").innerHTML = `<div class="dash">
     <div class="toolbar"><button class="ghost" type="button" data-view="more">${c.back}</button><button class="ghost" type="button" data-go="passes">${c.openPasses}</button></div>
     <div class="card wide">
@@ -907,7 +918,7 @@ function renderIssuePass() {
         </div>
       </div>
       <label class="sheet-field"><span>${c.issuePassStudent}</span>
-        <input id="issueStudent" type="text" maxlength="80" autocomplete="off">
+        <input id="issueStudent" type="text" maxlength="80" autocomplete="off" value="${escapeHtml(prefill.name || "")}">
       </label>
       <label class="sheet-field"><span>${c.issuePassDestination}</span>
         <input id="issueDestination" type="text" maxlength="120" autocomplete="off">
@@ -920,16 +931,15 @@ function renderIssuePass() {
         <button class="ghost" type="button" data-action="clearPassSig" style="width:100%;margin-top:8px;">${c.issuePassClearSig}</button>
       </div>
       <label class="sheet-field"><span>${c.issuePassCode}</span>
-        <input id="issueStudentID" type="text" maxlength="16" autocomplete="off" spellcheck="false" inputmode="numeric">
+        <input id="issueStudentID" type="text" maxlength="16" autocomplete="off" spellcheck="false" inputmode="numeric" value="${escapeHtml(prefill.id || "")}">
       </label>
       <p class="muted">${escapeHtml(teacher)}</p>
       <p class="error" id="issuePassError"></p>
       <p class="ok hidden" id="issuePassOk"></p>
       <button class="primary" type="button" data-action="issuePass" id="issuePassBtn">${c.issuePass}</button>
     </div>
-    ${staffRegisterCard()}
+    <button class="card action wide" type="button" data-go="register"><div class="t">${c.staffRegTitle}</div><div class="s note">${c.staffRegLink}</div></button>
   </div>`;
-  cleanUpAddressGrants(false);
   window._issuePassKind = "flex";
   bindPassSignaturePad();
 }

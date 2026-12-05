@@ -624,6 +624,7 @@ function forgetLocalProfile(fromOtherTab) {
   profileSession += 1;
   window._webStudentID = null;
   window._addrSetup = null;
+  try { localStorage.removeItem("whsSeenPasses"); } catch (_) {}
   if (fromOtherTab !== true) announceSignOut();
   try {
     const container = CloudKit.getDefaultContainer();

@@ -491,6 +491,9 @@
     }
     .gate-signin.quiet { background: var(--fill); color: var(--ink); }
     .web-code { font-size: 1.375rem; font-weight: 700; letter-spacing: 0.08em; margin: 8px 0; color: var(--ink); transition: filter 0.2s ease; }
+    .qr { display: block; width: 168px; height: 168px; border-radius: 12px; margin: 4px 0 10px; }
+    .card.action .s.note { margin-top: 3px; }
+    .new-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--orange); margin-left: 8px; vertical-align: middle; }
     .web-code.is-hidden { filter: blur(9px); user-select: none; -webkit-user-select: none; }
     /* Visible focus for keyboard users (WCAG 2.4.7). */
     :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; border-radius: 6px; }
@@ -607,6 +610,7 @@
       <section id="view-passes" class="hidden"></section>
       <section id="view-audit" class="hidden"></section>
       <section id="view-issuepass" class="hidden"></section>
+      <section id="view-register" class="hidden"></section>
       <section id="view-mypasses" class="hidden"></section>
       <section id="view-swipe" class="hidden"></section>
       <section id="view-classes" class="hidden"></section>
@@ -695,14 +699,15 @@
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
   <!-- App code, in load order. Each file shares one global scope with the others. -->
-  <script src="./js/strings.js?v=24"></script>
-  <script src="./js/core.js?v=20"></script>
+  <script src="./js/strings.js?v=25"></script>
+  <script src="./js/core.js?v=21"></script>
   <script src="./js/cloud.js?v=16"></script>
   <script src="./js/address.js?v=4"></script>
-  <script src="./js/staff.js?v=21"></script>
-  <script src="./js/views.js?v=20"></script>
-  <script src="./js/passes.js?v=22"></script>
+  <script src="./js/qr.js?v=1"></script>
+  <script src="./js/staff.js?v=22"></script>
+  <script src="./js/views.js?v=21"></script>
+  <script src="./js/passes.js?v=23"></script>
   <script src="./js/news.js?v=17"></script>
-  <script src="./app.js?v=19"></script>
+  <script src="./app.js?v=20"></script>
 </body>
 </html>

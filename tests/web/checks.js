@@ -21,7 +21,7 @@ window.runWhsChecks = async function runWhsChecks() {
     check(getComputedStyle(document.documentElement).display !== "none", "page shows when it is the top window");
 
     // Every screen opens for every role, and staff screens stay closed to students.
-    const screens = ["home", "news", "lunch", "contacts", "more", "swipe", "classes", "mypasses", "passes", "issuepass", "posts", "audit"];
+    const screens = ["home", "news", "lunch", "contacts", "more", "swipe", "classes", "mypasses", "passes", "issuepass", "register", "posts", "audit"];
     for (const role of ["student", "teacher", "administrator"]) {
       asRole(role);
       for (const name of screens) {
@@ -290,6 +290,10 @@ window.runWhsChecks = async function runWhsChecks() {
       check(await claimAddressGrant(setup) === "waiting" && !localAddressAccess(), "nothing is picked up before staff register the ID");
       show("more"); await sleep(80);
       check(!!document.getElementById("setupCodeValue") && !document.getElementById("studentIdInput"), "a student who isn't signed in with Apple is shown a setup code, not a sign-in request");
+      check(!!document.querySelector("#studentIdSetup svg.qr") && !document.getElementById("studentIdNotKept"), "the setup code is also shown as a QR code");
+      profile.keyStored = false; renderMore();
+      check(!!document.getElementById("studentIdNotKept"), "a student who isn't kept signed in is warned the registration won't last");
+      delete profile.keyStored;
       clearInterval(window._setupCodeTimer);
       restore();
 
@@ -365,7 +369,11 @@ window.runWhsChecks = async function runWhsChecks() {
       check((await staffRegisterStudentID(addr.id, "Ana Ruiz", setup)).state === "needsApple", "staff must be signed in to register a student");
       stub("ckWebAuthToken", () => "test");
       show("issuepass"); await sleep(80);
-      check(!!document.getElementById("regSetupCode") && !!document.getElementById("staffRegisterId"), "staff see the registration form on the Issue a Pass screen");
+      check(!document.querySelector("#view-issuepass #regSetupCode") && !!document.querySelector('#view-issuepass [data-go="register"]'), "Issue a Pass links to registration instead of holding the form");
+      show("more"); await sleep(80);
+      check(!!document.querySelector('#view-more [data-go="register"]'), "staff reach registration from More");
+      show("register"); await sleep(80);
+      check(!!document.getElementById("regSetupCode") && !!document.getElementById("staffRegisterId") && document.querySelector("nav.tabs [data-view=more]").getAttribute("aria-current") === "page", "staff have a Register a student screen under More");
       // The button itself, start to finish, as a teacher on the website would use it.
       stub("ensureSavedStaffSession", async () => true);
       const appleWas = [window._appleReady, window._appleNeedsRenew];
@@ -380,8 +388,15 @@ window.runWhsChecks = async function runWhsChecks() {
       check(document.getElementById("staffRegError").className === "ok" && document.getElementById("staffRegError").textContent === t().staffRegDone
         && cloud.has(await addrGrantRecordName("EEEEE66666")) && document.getElementById("regSetupCode").value === "",
         "a teacher on the website registers a student by filling in the form and pressing the button");
+      const sendNext = document.getElementById("staffRegSendPass");
+      check(!!sendNext && sendNext.textContent === t().staffRegSendPass("Ana Ruiz"), "after registering, staff are offered a pass for that student");
+      if (sendNext) sendNext.click();
+      await sleep(80);
+      check(view === "issuepass" && document.getElementById("issueStudent").value === "Ana Ruiz" && document.getElementById("issueStudentID").value === addr.id, "that pass starts with the student's name and ID filled in");
+      show("issuepass"); await sleep(60);
+      check(document.getElementById("issueStudentID").value === "", "the next pass starts empty again");
       asRole("administrator"); useCloud();
-      show("issuepass"); await sleep(80);
+      show("register"); await sleep(80);
       check(!!document.getElementById("staffRegisterId"), "administrators on the website get the registration form too");
       asRole("student");
       check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "FFFFF77777")).state === "invalid", "a student can't register anyone");
@@ -426,6 +441,43 @@ window.runWhsChecks = async function runWhsChecks() {
       check(window._gateStep === "pair" && document.getElementById("gateBack").classList.contains("hidden") && !document.getElementById("gatePair").classList.contains("hidden"), "Back returns to the code entry");
       window._gateStep = stepWas;
       restore(); applyChrome(); show("home");
+    }
+
+    // The QR code for a setup code: fixed patterns in place, and only text that fits is accepted.
+    {
+      const rows = qrMatrix(qrSetupText("qrstu-23456"));
+      check(qrSetupText("qrstu-23456") === "WHSSETUP:QRSTU23456" && !!rows && rows.length === 21 && rows.every((row) => row.length === 21), "a setup code becomes a 21 by 21 QR code");
+      const finder = (x, y) => rows[y][x] && rows[y][x + 6] && rows[y + 6][x] && rows[y + 6][x + 6] && !rows[y + 1][x + 1] && rows[y + 3][x + 3];
+      check(!!rows && finder(0, 0) && finder(14, 0) && finder(0, 14) && rows[13][8], "the QR code has its three corner markers");
+      check(JSON.stringify(qrMatrix("WHSSETUP:QRSTU23456")) !== JSON.stringify(qrMatrix("WHSSETUP:QRSTU23457")), "different codes make different QR codes");
+      check(qrMatrix("lowercase") === null && qrMatrix("WHSSETUP:TOOLONGTOFITINSIDE") === null && qrSVG("") === "", "text that doesn't fit makes no QR code");
+    }
+    // Students: a dot marks passes they haven't opened, the class form asks for a category, and exits say what they cost.
+    {
+      asRole("student");
+      try { localStorage.removeItem("whsSeenPasses"); } catch (_) {}
+      show("home"); await sleep(60);
+      paintStudentPasses([{ recordName: "pass-1", fields: { teacherName: { value: "Ms. Lee" }, destination: { value: "Library" } } }]);
+      check(!document.getElementById("passTileDot").classList.contains("hidden"), "a pass the student hasn't opened puts a dot on the Home tile");
+      stub("loadStudentPasses", async () => {});
+      show("mypasses"); await sleep(40);
+      paintStudentPasses(window._studentPassUsable);
+      show("home"); await sleep(60);
+      paintStudentPasses(window._studentPassUsable);
+      check(document.getElementById("passTileDot").classList.contains("hidden"), "the dot goes once the passes have been opened");
+      paintStudentPasses([]);
+      try { localStorage.removeItem("whsSeenPasses"); } catch (_) {}
+      show("more"); await sleep(60);
+      check(!!document.querySelector("#signOutProfile .note") && document.querySelectorAll("#view-more .section").length >= 2, "More is grouped, and each way out says what it does");
+      restore();
+      const guestRole = document.getElementById("guestRole");
+      const roleWas = guestRole.value;
+      guestRole.value = "student"; syncGuestRoleFields();
+      const studentLabel = document.getElementById("guestFinish").textContent;
+      guestRole.value = "teacher"; syncGuestRoleFields();
+      check(studentLabel === t().guestSetUp && document.getElementById("guestFinish").textContent === t().continueLabel, "the set-up button says Set up for students and Continue for staff");
+      guestRole.value = roleWas; syncGuestRoleFields();
+      show("home");
     }
 
     // Each screen is titled with its own name, and a screen opened from a tab keeps that tab lit.
