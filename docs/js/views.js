@@ -289,6 +289,28 @@ const SPANISH_FILES = [
   { id: "spanishPreteriteSheet", file: "./study/Spanish-Preterite-Study-Sheet.pdf", kind: "pdf" },
   { id: "spanishPreteriteImperfect", file: "./study/Spanish-Preterite-Imperfect-Uses.pdf", kind: "pdf" }
 ];
+// The same four practice sets as the app (MathStudyDeck).
+const MATH_READY_SETS = [
+  { id: "mathTimes", nameKey: "mathTimesTables", kind: "form", pairs: [
+    ["7 × 8", "56"], ["9 × 6", "54"], ["12 × 4", "48"], ["8 × 8", "64"], ["11 × 7", "77"], ["6 × 12", "72"],
+    ["9 × 9", "81"], ["13 × 5", "65"], ["15 × 4", "60"], ["8 × 7", "56"], ["12 × 12", "144"], ["9 × 8", "72"]
+  ]},
+  { id: "mathOneStep", nameKey: "mathOneStep", kind: "form", pairs: [
+    ["x + 7 = 15", "8"], ["x − 9 = 4", "13"], ["3x = 21", "7"], ["x / 4 = 6", "24"], ["x + 12 = 30", "18"], ["2x = 18", "9"],
+    ["x − 5 = 11", "16"], ["x / 3 = 9", "27"], ["5x = 40", "8"], ["x + 19 = 27", "8"], ["x − 14 = 6", "20"], ["4x = 36", "9"]
+  ]},
+  { id: "mathIntegers", nameKey: "mathIntegers", kind: "form", pairs: [
+    ["−3 + 8", "5"], ["5 − 12", "−7"], ["−4 × 6", "−24"], ["−18 ÷ −3", "6"], ["−7 + −5", "−12"], ["9 + −4", "5"],
+    ["−2 × −9", "18"], ["15 + −20", "−5"], ["−8 − 3", "−11"], ["−36 ÷ 6", "−6"], ["4 − −7", "11"], ["−5 × 5", "−25"]
+  ]},
+  { id: "mathPercents", nameKey: "mathPercents", kind: "form", pairs: [
+    ["10% of 80", "8"], ["25% of 60", "15"], ["50% of 44", "22"], ["20% of 35", "7"], ["15% of 200", "30"], ["5% of 80", "4"],
+    ["75% of 16", "12"], ["40% of 50", "20"], ["12% of 50", "6"], ["30% of 90", "27"], ["1% of 250", "2.5"], ["60% of 15", "9"]
+  ]}
+];
+function readySetsFor(group) {
+  return group === "math" ? MATH_READY_SETS : SPANISH_READY_SETS;
+}
 const SPANISH_READY_SETS = [
   { id: "present", nameKey: "presentTense", kind: "form", pairs: [
     ["hablar · yo", "hablo"], ["hablar · tú", "hablas"], ["hablar · ella", "habla"], ["hablar · nosotros", "hablamos"],
@@ -525,10 +547,14 @@ function resourcesFor(course) {
   const c = t();
   const cat = String(course.category || "").toLowerCase();
   if (cat === "spanish") {
+    const lists = notebooksFor(course).some((folder) => (folder.lists || []).length);
     return [
       { id: "spanishStudyGames", title: c.readySets, kind: "readySets" },
       { id: "spanishStudyFolder", title: c.studyFolder, kind: "folder" }
-    ];
+    ].concat(lists ? [{ id: "spanishWordLists", title: c.myWordLists, kind: "spanishLists" }] : []);
+  }
+  if (cat === "math") {
+    return [{ id: "mathStudyGames", title: c.mathPractice, kind: "mathSets" }];
   }
   if (cat === "english") {
     return [
@@ -598,7 +624,7 @@ function renderClassDetail() {
     <div class="dash">${resources.length ? resources.map((resource) => `
       <button class="card action" type="button" data-action="openResource" data-resource="${escapeHtml(resource.id)}" data-class-id="${escapeHtml(course.id)}">
         <div class="t">${escapeHtml(resource.title)}</div>
-        <div class="s">${resource.kind === "phone" ? c.openOnPhone : resource.kind === "readySets" ? c.readyHint : isGuest() ? c.classesBodyGuest : c.classesBody}</div>
+        <div class="s">${resource.kind === "phone" ? c.openOnPhone : resource.kind === "readySets" ? c.readyHint : resource.kind === "mathSets" ? c.mathReadyHint : isGuest() ? c.classesBodyGuest : c.classesBody}</div>
       </button>`).join("") : `<div class="card wide"><p class="muted" style="margin:0;">${c.noResources}</p></div>`}</div>`;
 }
 
@@ -655,7 +681,7 @@ function renderStudy() {
     return;
   }
   if (mode.type === "readySets") {
-    node.innerHTML = `${back}<p class="muted">${c.readyHint}</p><div class="dash">` + SPANISH_READY_SETS.map((set) => `
+    node.innerHTML = `${back}<p class="muted">${mode.sets === "math" ? c.mathReadyHint : c.readyHint}</p><div class="dash">` + readySetsFor(mode.sets).map((set) => `
       <button class="card action" type="button" data-action="openReadySet" data-set="${escapeHtml(set.id)}">
         <div class="t">${escapeHtml(c[set.nameKey] || set.id)}</div>
         <div class="s">${c.questionCount(set.pairs.length)}</div>
@@ -707,20 +733,46 @@ function renderQuiz(node, back, pairs) {
   }
   const quiz = window._quiz || startQuiz(defined);
   if (quiz.index >= quiz.order.length) {
-    node.innerHTML = `${back}<div class="card wide"><div class="t">${c.quizDone}</div><div class="s">${c.correct}: ${quiz.correct} / ${quiz.order.length}</div></div>`;
+    if (!quiz.saved) {
+      quiz.saved = true;
+      recordQuizAttempt(quiz.correct, quiz.order.length);
+    }
+    const earlier = quizHistory().slice(0, -1).slice(-5).reverse();
+    node.innerHTML = `${back}<div class="card wide"><div class="t">${c.quizDone}</div><div class="s">${c.correct}: ${quiz.correct} / ${quiz.order.length}</div>
+      <button class="primary" type="button" data-action="startQuiz">${c.quizAgain}</button></div>
+      ${earlier.length ? `<p class="section">${c.quizEarlier}</p><div class="card wide date-list">${earlier.map((attempt) => `<div class="date-row gpa-row"><div class="s">${escapeHtml(new Date(attempt.at).toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "long", day: "numeric" }))}</div><span class="gpa-grade-shown">${attempt.correct} / ${attempt.total}</span></div>`).join("")}</div><p class="muted plan-foot">${c.quizHistoryNote}</p>` : ""}`;
     return;
   }
   const current = quiz.order[quiz.index];
   const choices = quiz.choices[quiz.index] || [];
+  const answered = Number.isInteger(quiz.picked);
+  const right = answered && choices[quiz.picked] === current.back;
+  const mark = (choice, i) => (!answered ? "" : choice === current.back ? " ok" : i === quiz.picked ? " bad" : " dim");
   node.innerHTML = `${back}
     <div class="s">${quiz.index + 1} / ${quiz.order.length}</div>
     <div class="card wide"><div class="t">${escapeHtml(current.front)}</div></div>
-    ${choices.map((choice, i) => `<button class="quiz-choice" type="button" data-action="quizPick" data-pick="${i}">${escapeHtml(choice)}</button>`).join("")}
-    <p class="muted" id="quizNote"></p>`;
+    ${choices.map((choice, i) => `<button class="quiz-choice${mark(choice, i)}" type="button" data-action="quizPick" data-pick="${i}"${answered ? " disabled" : ""}>${escapeHtml(choice)}</button>`).join("")}
+    <p class="muted" id="quizNote" role="status" aria-live="polite">${answered ? (right ? c.quizRight : c.quizWrong) : ""}</p>
+    ${answered ? `<button class="primary" type="button" data-action="quizNext" id="quizNextBtn">${quiz.index + 1 >= quiz.order.length ? c.quizFinish : c.next}</button>` : ""}`;
+  if (answered) {
+    const nextButton = document.getElementById("quizNextBtn");
+    if (nextButton) nextButton.focus();
+  }
+}
+// Quiz scores are kept with the profile in this browser only; the app keeps its own.
+function quizHistory() {
+  return (Array.isArray(profile && profile.quizHistory) ? profile.quizHistory : [])
+    .filter((attempt) => attempt && Number.isFinite(attempt.correct) && Number.isFinite(attempt.total) && Number.isFinite(attempt.at));
+}
+function recordQuizAttempt(correct, total) {
+  if (!profile || !(total > 0)) return;
+  profile.quizHistory = quizHistory().concat([{ correct, total, at: Date.now() }]).slice(-20);
+  storeProfile();
 }
 
 function startLearnQuiz(setId) {
-  const set = SPANISH_READY_SETS.find((item) => item.id === setId);
+  const sets = MATH_READY_SETS.some((item) => item.id === setId) ? "math" : "spanish";
+  const set = readySetsFor(sets).find((item) => item.id === setId);
   if (!set) return;
   const deck = set.pairs.map((pair) => ({
     prompt: pair[0],
@@ -729,6 +781,7 @@ function startLearnQuiz(setId) {
   })).sort(() => Math.random() - 0.5);
   window._ql = {
     setId,
+    sets,
     kind: set.kind,
     deck,
     index: 0,
@@ -829,8 +882,8 @@ function openResource(classID, resourceID) {
     window._studyMode = { type: "phone" };
   } else if (resource.kind === "folder") {
     window._studyMode = { type: "folder" };
-  } else if (resource.kind === "readySets") {
-    window._studyMode = { type: "readySets" };
+  } else if (resource.kind === "readySets" || resource.kind === "mathSets") {
+    window._studyMode = { type: "readySets", sets: resource.kind === "mathSets" ? "math" : "spanish" };
   } else if (resource.kind === "englishQuiz") {
     window._studyMode = { type: "lists", kind: "englishQuiz" };
   } else if (resource.kind === "englishVocab") {
@@ -862,6 +915,7 @@ async function loadStudy() {
   try {
     const secrets = await ownProfileSecrets();
     window._study = parseStudy(secrets.study);
+    adoptPlanPatch(secrets.planEdits);
     applyClassTile();
     if (view === "classes") renderClasses();
     if (view === "class") renderClassDetail();

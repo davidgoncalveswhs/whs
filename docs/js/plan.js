@@ -1,13 +1,24 @@
-// A student's own planning details, shown to a student paired with the WHS app: graduation credits,
-// the capstone checklist, next year's draft schedule, locker and Chromebook numbers, and their agenda.
-// The app puts them inside the study file, locked with the student's WHS Web Code, so this site only
-// ever shows them; they are changed in the app. Locker combinations are never sent here.
-const PLAN_LIMITS = { credits: 12, steps: 16, courses: 24, events: 120, line: 120, note: 2000 };
+// A student's own planning details: graduation credits, the capstone checklist, next year's draft
+// schedule, locker and Chromebook numbers, and their agenda dates.
+// - A student paired with the WHS app: the app sends them inside the study file, locked with the
+//   student's WHS Web Code. Changes made here are sent back as a small locked list of edits (kept in
+//   the profile's studySeal field), which the app applies the next time it opens. Writing to the
+//   profile needs Sign in with Apple, with the same Apple Account as the iPhone.
+// - A student who uses only this website: everything stays in this browser and is never uploaded.
+// Locker combinations are never part of any of it.
+const PLAN_LIMITS = { credits: 12, steps: 16, courses: 24, events: 120, line: 120, note: 2000, id: 40 };
 const PLAN_CREDIT_KEYS = {
   humanities: "creditHumanities", stem: "creditSTEM", peHealth: "creditPEHealth", worldLanguage: "creditWorldLanguage",
   personalFinance: "creditPersonalFinance", capstone: "creditCapstone", electives: "creditElectives"
 };
+// The same areas, amounts and steps as the app (SchoolLifeCatalog).
+const PLAN_CREDIT_AREAS = [["humanities", 9], ["stem", 9], ["peHealth", 2], ["worldLanguage", 2], ["personalFinance", 0.5], ["capstone", 1], ["electives", 2.5]];
+const PLAN_CREDITS_REQUIRED = 26;
+const PLAN_CAPSTONE_STEPS = ["topic", "mentor", "proposal", "research", "product", "checkin", "presentation", "reflection"];
 const PLAN_VIEWS = ["credits", "capstone", "nextyear", "locker", "myagenda"];
+const PLAN_EDITS_FIELD = "planEdits";
+const PLAN_DEPARTMENTS = ["english", "math", "science", "socialStudies", "worldLanguage", "cte", "art", "music", "peHealth", "mll", "unified", "additional"];
+const PLAN_LEVEL_KEYS = { CP: "levelCP", H: "levelHonors", AP: "levelAP", ECE: "levelECE" };
 
 function planText(value, limit) {
   return typeof value === "string" ? value.trim().slice(0, limit) : "";
@@ -16,45 +27,245 @@ function planAmount(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(Math.max(number, 0), 99) : 0;
 }
+function planIsDay(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parts = value.split("-").map(Number);
+  const date = new Date(parts[0], parts[1] - 1, parts[2]);
+  return date.getFullYear() === parts[0] && date.getMonth() === parts[1] - 1 && date.getDate() === parts[2];
+}
+function planCourseRow(row) {
+  return {
+    id: planText(row.id, PLAN_LIMITS.id), code: planText(row.code, PLAN_LIMITS.line), title: planText(row.title, PLAN_LIMITS.line),
+    credits: planAmount(row.credits), level: planText(row.level, PLAN_LIMITS.line), halfYear: row.halfYear === true
+  };
+}
+function planEventRow(row) {
+  return { id: planText(row.id, PLAN_LIMITS.id), title: planText(row.title, PLAN_LIMITS.line), details: planText(row.details, PLAN_LIMITS.note), day: row.day };
+}
+function planSortEvents(list) {
+  return list.sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0));
+}
+function planIsObject(value) {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
 // Whatever the file holds is treated as untrusted: only the known shape, sizes and types get through.
 function parsePlan(raw) {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  if (!planIsObject(raw)) return null;
   const list = (value) => (Array.isArray(value) ? value : []);
-  const capstone = raw.capstone && typeof raw.capstone === "object" ? raw.capstone : {};
-  const steps = list(capstone.steps).map((step) => planText(step, 40)).filter(Boolean).slice(0, PLAN_LIMITS.steps);
+  const capstone = planIsObject(raw.capstone) ? raw.capstone : {};
+  const steps = list(capstone.steps).map((step) => planText(step, PLAN_LIMITS.id)).filter(Boolean).slice(0, PLAN_LIMITS.steps);
   const notes = {};
   steps.forEach((step) => {
-    const note = capstone.notes && typeof capstone.notes === "object" ? planText(capstone.notes[step], PLAN_LIMITS.note) : "";
+    const note = planIsObject(capstone.notes) ? planText(capstone.notes[step], PLAN_LIMITS.note) : "";
     if (note) notes[step] = note;
   });
-  const locker = raw.locker && typeof raw.locker === "object" ? raw.locker : {};
+  const locker = planIsObject(raw.locker) ? raw.locker : {};
   return {
-    credits: list(raw.credits).filter((row) => row && typeof row === "object" && planText(row.id, 40)).slice(0, PLAN_LIMITS.credits)
-      .map((row) => ({ id: planText(row.id, 40), earned: planAmount(row.earned), required: planAmount(row.required) })),
+    credits: list(raw.credits).filter((row) => planIsObject(row) && planText(row.id, PLAN_LIMITS.id)).slice(0, PLAN_LIMITS.credits)
+      .map((row) => ({ id: planText(row.id, PLAN_LIMITS.id), earned: planAmount(row.earned), required: planAmount(row.required) })),
     creditsRequired: planAmount(raw.creditsRequired),
     classOf2029: raw.classOf2029 === true,
-    capstone: { steps, done: list(capstone.done).filter((step) => steps.includes(step)), notes },
-    nextYear: list(raw.nextYear).filter((row) => row && typeof row === "object" && planText(row.title, PLAN_LIMITS.line)).slice(0, PLAN_LIMITS.courses)
-      .map((row) => ({
-        code: planText(row.code, PLAN_LIMITS.line), title: planText(row.title, PLAN_LIMITS.line),
-        credits: planAmount(row.credits), level: planText(row.level, PLAN_LIMITS.line), halfYear: row.halfYear === true
-      })),
+    capstone: { steps, done: steps.filter((step) => list(capstone.done).includes(step)), notes },
+    nextYear: list(raw.nextYear).filter((row) => planIsObject(row) && planText(row.title, PLAN_LIMITS.line)).slice(0, PLAN_LIMITS.courses).map(planCourseRow),
     nextYearGrade: Math.min(Math.max(Math.round(Number(raw.nextYearGrade)) || 0, 0), 12),
     locker: { number: planText(locker.number, PLAN_LIMITS.line), gym: planText(locker.gym, PLAN_LIMITS.line), chromebook: planText(locker.chromebook, PLAN_LIMITS.line) },
-    agenda: list(raw.agenda).filter((row) => row && typeof row === "object" && planText(row.title, PLAN_LIMITS.line) && /^\d{4}-\d{2}-\d{2}$/.test(String(row.day || "")))
-      .slice(0, PLAN_LIMITS.events)
-      .map((row) => ({ title: planText(row.title, PLAN_LIMITS.line), details: planText(row.details, PLAN_LIMITS.note), day: row.day }))
-      .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : 0))
+    agenda: planSortEvents(list(raw.agenda).filter((row) => planIsObject(row) && planText(row.title, PLAN_LIMITS.line) && planIsDay(row.day))
+      .slice(0, PLAN_LIMITS.events).map(planEventRow))
   };
 }
 
+// ---- Edits: the small list of changes a paired student's browser sends to the app ----
+// { credits: {id: earned}, capstone: {done: {id: bool}, notes: {id: text}}, locker: {number, gym, chromebook},
+//   agenda: {add: [{id, title, details, day}], remove: [id]}, nextYear: [course] }
+// Every value is the new value itself (not "add one"), so applying the same edits twice changes nothing.
+function parsePlanPatch(raw) {
+  let value = raw;
+  if (typeof raw === "string") {
+    try { value = JSON.parse(raw); } catch (_) { return null; }
+  }
+  if (!planIsObject(value)) return null;
+  const patch = {};
+  if (planIsObject(value.credits)) {
+    const credits = {};
+    Object.keys(value.credits).slice(0, PLAN_LIMITS.credits).forEach((id) => {
+      if (planText(id, PLAN_LIMITS.id) === id && id) credits[id] = Math.round(Math.min(planAmount(value.credits[id]), 12) * 2) / 2;
+    });
+    if (Object.keys(credits).length) patch.credits = credits;
+  }
+  if (planIsObject(value.capstone)) {
+    const done = {}, notes = {};
+    if (planIsObject(value.capstone.done)) Object.keys(value.capstone.done).slice(0, PLAN_LIMITS.steps).forEach((id) => { if (id) done[id] = value.capstone.done[id] === true; });
+    if (planIsObject(value.capstone.notes)) Object.keys(value.capstone.notes).slice(0, PLAN_LIMITS.steps).forEach((id) => { if (id) notes[id] = planText(value.capstone.notes[id], PLAN_LIMITS.note); });
+    if (Object.keys(done).length || Object.keys(notes).length) patch.capstone = { done, notes };
+  }
+  if (planIsObject(value.locker)) {
+    const locker = {};
+    ["number", "gym", "chromebook"].forEach((key) => { if (typeof value.locker[key] === "string") locker[key] = planText(value.locker[key], PLAN_LIMITS.line); });
+    if (Object.keys(locker).length) patch.locker = locker;
+  }
+  if (planIsObject(value.agenda)) {
+    const add = (Array.isArray(value.agenda.add) ? value.agenda.add : [])
+      .filter((row) => planIsObject(row) && planText(row.id, PLAN_LIMITS.id) && planText(row.title, PLAN_LIMITS.line) && planIsDay(row.day)).slice(0, PLAN_LIMITS.events).map(planEventRow);
+    const remove = (Array.isArray(value.agenda.remove) ? value.agenda.remove : []).map((id) => planText(id, PLAN_LIMITS.id)).filter(Boolean).slice(0, PLAN_LIMITS.events);
+    if (add.length || remove.length) patch.agenda = { add, remove };
+  }
+  if (Array.isArray(value.nextYear)) {
+    patch.nextYear = value.nextYear.filter((row) => planIsObject(row) && planText(row.id, PLAN_LIMITS.id) && planText(row.title, PLAN_LIMITS.line)).slice(0, PLAN_LIMITS.courses).map(planCourseRow);
+  }
+  return Object.keys(patch).length ? patch : null;
+}
+// Later edits win over earlier ones, field by field.
+function mergePlanPatch(first, second) {
+  const a = parsePlanPatch(first) || {}, b = parsePlanPatch(second) || {};
+  const merged = {};
+  if (a.credits || b.credits) merged.credits = Object.assign({}, a.credits, b.credits);
+  if (a.capstone || b.capstone) {
+    merged.capstone = {
+      done: Object.assign({}, a.capstone && a.capstone.done, b.capstone && b.capstone.done),
+      notes: Object.assign({}, a.capstone && a.capstone.notes, b.capstone && b.capstone.notes)
+    };
+  }
+  if (a.locker || b.locker) merged.locker = Object.assign({}, a.locker, b.locker);
+  if (a.agenda || b.agenda) {
+    const later = b.agenda || { add: [], remove: [] }, earlier = a.agenda || { add: [], remove: [] };
+    const touched = new Set(later.add.map((row) => row.id).concat(later.remove));
+    merged.agenda = {
+      add: earlier.add.filter((row) => !touched.has(row.id)).concat(later.add),
+      remove: earlier.remove.filter((id) => !touched.has(id)).concat(later.remove)
+    };
+  }
+  if (b.nextYear || a.nextYear) merged.nextYear = (b.nextYear || a.nextYear).slice();
+  return parsePlanPatch(merged);
+}
+// The plan as it reads once the edits are applied. Never changes the plan it was given.
+function applyPlanPatch(plan, rawPatch) {
+  const patch = parsePlanPatch(rawPatch);
+  if (!plan || !patch) return plan;
+  const next = JSON.parse(JSON.stringify(plan));
+  if (patch.credits) next.credits.forEach((row) => { if (Object.prototype.hasOwnProperty.call(patch.credits, row.id)) row.earned = patch.credits[row.id]; });
+  if (patch.capstone) {
+    const done = new Set(next.capstone.done);
+    next.capstone.steps.forEach((step) => {
+      if (Object.prototype.hasOwnProperty.call(patch.capstone.done, step)) patch.capstone.done[step] ? done.add(step) : done.delete(step);
+      if (Object.prototype.hasOwnProperty.call(patch.capstone.notes, step)) {
+        if (patch.capstone.notes[step]) next.capstone.notes[step] = patch.capstone.notes[step];
+        else delete next.capstone.notes[step];
+      }
+    });
+    next.capstone.done = next.capstone.steps.filter((step) => done.has(step));
+  }
+  if (patch.locker) Object.assign(next.locker, patch.locker);
+  if (patch.agenda) {
+    const gone = new Set(patch.agenda.remove.concat(patch.agenda.add.map((row) => row.id)));
+    next.agenda = planSortEvents(next.agenda.filter((row) => !row.id || !gone.has(row.id)).concat(patch.agenda.add)).slice(0, PLAN_LIMITS.events);
+  }
+  if (patch.nextYear) next.nextYear = patch.nextYear.slice();
+  return next;
+}
+
+// ---- Where the plan comes from ----
+function guestPlan() {
+  const saved = planIsObject(profile && profile.plan) ? profile.plan : {};
+  const earned = {};
+  (Array.isArray(saved.credits) ? saved.credits : []).forEach((row) => { if (planIsObject(row)) earned[row.id] = row.earned; });
+  const grade = Math.round(Number(profile && profile.grade)) || 0;
+  return parsePlan(Object.assign({}, saved, {
+    credits: PLAN_CREDIT_AREAS.map(([id, required]) => ({ id, required, earned: earned[id] || 0 })),
+    creditsRequired: PLAN_CREDITS_REQUIRED,
+    classOf2029: grade === 9 || grade === 10,
+    capstone: Object.assign({}, planIsObject(saved.capstone) ? saved.capstone : {}, { steps: PLAN_CAPSTONE_STEPS }),
+    nextYearGrade: grade >= 9 && grade <= 12 ? Math.min(grade + 1, 12) : 0
+  }));
+}
 function planState() {
-  return (window._study && window._study.plan) || null;
+  if (isGuestStudent()) return guestPlan();
+  const base = (window._study && window._study.plan) || null;
+  return base ? applyPlanPatch(base, window._planPatch) : null;
 }
-// Only a student paired with the app has these; a website-only student has no app to send them.
 function canSeePlan() {
-  return isPairedStudent();
+  return isPairedStudent() || isGuestStudent();
 }
+function planNeedsApple() {
+  return isPairedStudent() && !!planState() && !ckWebAuthToken();
+}
+function planEditable() {
+  if (isGuestStudent()) return true;
+  return isPairedStudent() && !!planState() && !!ckWebAuthToken();
+}
+// The study file was just read: take the edits still waiting for the app, unless this browser has newer ones.
+function adoptPlanPatch(stored) {
+  if (window._planDirty) return;
+  window._planPatch = parsePlanPatch(stored);
+}
+function forgetPlanEdits() {
+  clearTimeout(window._planSaveTimer);
+  window._planPatch = null;
+  window._planDirty = false;
+  window._planStatus = "";
+}
+
+// ---- Changing it ----
+function setPlanStatus(state) {
+  window._planStatus = state || "";
+  const node = document.getElementById("planStatus");
+  if (node) node.textContent = planStatusText();
+}
+function planStatusText() {
+  const c = t();
+  return { saving: c.planSaving, saved: c.planSaved, failed: c.planSaveFailed, apple: c.planSaveApple, appleFailed: c.planAppleFailed }[window._planStatus] || "";
+}
+function planEdit(patch, soft) {
+  const clean = parsePlanPatch(patch);
+  if (!clean || !planEditable()) return false;
+  if (isGuestStudent()) {
+    profile.plan = applyPlanPatch(guestPlan(), clean);
+    storeProfile();
+  } else {
+    window._planPatch = mergePlanPatch(window._planPatch, clean);
+    window._planDirty = true;
+    setPlanStatus("saving");
+    clearTimeout(window._planSaveTimer);
+    window._planSaveTimer = setTimeout(() => { savePlanPatch(); }, 1200);
+  }
+  if (!soft) renderPlan();
+  refreshPlanLines();
+  return true;
+}
+// Sends the waiting edits to the student's own profile, locked with their web code.
+async function savePlanPatch() {
+  clearTimeout(window._planSaveTimer);
+  const patch = window._planPatch;
+  const key = profile && profile.key;
+  if (!patch || !key || !isPairedStudent()) return "none";
+  try {
+    const name = await profileRecordName(key);
+    const sealed = await sealText(key, JSON.stringify(Object.assign({ v: 1, at: Date.now() }, patch)), name, PLAN_EDITS_FIELD);
+    if (!name || String(sealed).indexOf(SEAL_PREFIX) !== 0) throw new Error("seal");
+    await restModify({ recordType: "WHSWebProfile", recordName: name, fields: { studySeal: { value: sealed } } }, "forceUpdate");
+    if (!profile || profile.key !== key) return "none";
+    if (window._planPatch === patch) window._planDirty = false;
+    setPlanStatus("saved");
+    return "saved";
+  } catch (error) {
+    if (profile && profile.key === key) setPlanStatus(error && error.apple ? "apple" : "failed");
+    return "failed";
+  }
+}
+async function planAppleAction() {
+  const ready = window._appleReady && ckWebAuthToken() && !window._appleNeedsRenew;
+  const popup = ready ? null : window.open("", "whsAppleRenew", "width=640,height=720");
+  let ok = false;
+  try {
+    await ensureCloud();
+    ok = await renewAppleForSend(popup);
+  } catch (_) {
+    try { if (popup && !popup.closed) popup.close(); } catch (_) {}
+  }
+  renderPlan();
+  if (!ok) setPlanStatus("appleFailed");
+}
+
+// ---- Shared pieces ----
 function planCredits(value) {
   return Number(value).toLocaleString(lang === "es" ? "es-US" : "en-US", { maximumFractionDigits: 1 });
 }
@@ -72,11 +283,20 @@ function planCreditsEarned(plan) {
 function planNextYearCredits(plan) {
   return plan.nextYear.reduce((sum, row) => sum + row.credits, 0);
 }
-// The same split as the app: today and later first, then the last two weeks.
+function planLevel(value) {
+  return t()[PLAN_LEVEL_KEYS[value] || ""] || levelLabel(value);
+}
+// Today and later first, then what has passed.
 function planAgendaSplit(plan, now) {
   const today = schoolDayStamp(now || new Date());
   const stamp = (row) => schoolDayStamp(planDayDate(row.day));
   return { upcoming: plan.agenda.filter((row) => stamp(row) >= today), earlier: plan.agenda.filter((row) => stamp(row) < today).reverse() };
+}
+function planNewId() {
+  if (window.crypto && crypto.randomUUID) return crypto.randomUUID().toUpperCase();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase();
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join("-");
 }
 
 function planCardLine(id) {
@@ -106,40 +326,68 @@ function refreshPlanLines() {
   });
 }
 
+// What every page says under its content: where this lives and how changes travel.
+function planFootNote() {
+  const c = t();
+  if (isGuestStudent()) return c.planStaysHere;
+  if (planNeedsApple()) return c.planChangeInApp;
+  return c.planSyncNote;
+}
+function planAppleCard() {
+  if (!planNeedsApple()) return "";
+  const c = t();
+  return `<div class="card wide"><div class="t">${c.planAppleTitle}</div><p class="muted" style="margin:6px 0 12px;">${c.planAppleBody}</p><button type="button" class="primary" data-plan-act="apple" data-fk="apple">${c.appleStepTitle}</button></div>`;
+}
 function planPage(body, footer) {
-  return `${backBar("more")}<div class="dash">${body}<p class="muted plan-foot">${footer ? footer + " " : ""}${t().planChangeInApp}</p></div>`;
+  return `${backBar("more")}<div class="dash">${body}${planAppleCard()}<p class="muted plan-foot">${footer ? footer + " " : ""}${planFootNote()}</p><p class="muted plan-foot" id="planStatus" role="status" aria-live="polite">${escapeHtml(planStatusText())}</p></div>`;
 }
 function planWaiting() {
   const c = t();
   return `${backBar("more")}<div class="dash">${emptyNote(c.planNotHereTitle, c.planNotHere)}</div>`;
 }
 
+// ---- Pages ----
+function creditsTop(plan) {
+  const c = t();
+  return `<div class="t">${escapeHtml(c.creditsProgress(planCredits(planCreditsEarned(plan)), planCredits(plan.creditsRequired)))}</div>
+      ${planBar(planCreditsEarned(plan), plan.creditsRequired)}
+      <div class="s" style="margin-top:8px;">${plan.classOf2029 ? c.classOf2029Onward : c.classOf2026to2028}</div>`;
+}
 function creditsPage(plan) {
   const c = t();
-  const rows = plan.credits.map((row) => `<div class="date-row">
-      <div class="plan-row"><div><div class="t">${escapeHtml(c[PLAN_CREDIT_KEYS[row.id]] || row.id)}</div><div class="s">${escapeHtml(c.creditsNeeded(planCredits(row.required)))}</div></div><span class="plan-num">${escapeHtml(planCredits(row.earned))}</span></div>
+  const edit = planEditable();
+  const rows = plan.credits.map((row) => {
+    const title = c[PLAN_CREDIT_KEYS[row.id]] || row.id;
+    const step = (amount, sign, label) => `<button type="button" class="plan-step-btn" data-plan-act="credit" data-id="${escapeHtml(row.id)}" data-step="${amount}" data-fk="credit-${escapeHtml(row.id)}-${amount}" aria-label="${escapeHtml(label(title))}"${(amount < 0 && row.earned <= 0) || (amount > 0 && row.earned >= 12) ? " disabled" : ""}>${sign}</button>`;
+    return `<div class="date-row">
+      <div class="plan-row"><div><div class="t">${escapeHtml(title)}</div><div class="s">${escapeHtml(c.creditsNeeded(planCredits(row.required)))}</div></div>
+        <span class="plan-stepper">${edit ? step(-0.5, "−", c.creditLess) : ""}<span class="plan-num">${escapeHtml(planCredits(row.earned))}</span>${edit ? step(0.5, "+", c.creditMore) : ""}</span></div>
       ${planBar(row.earned, row.required)}
-    </div>`).join("");
-  return planPage(`<div class="card wide">
-      <div class="t">${escapeHtml(c.creditsProgress(planCredits(planCreditsEarned(plan)), planCredits(plan.creditsRequired)))}</div>
-      ${planBar(planCreditsEarned(plan), plan.creditsRequired)}
-      <div class="s" style="margin-top:8px;">${plan.classOf2029 ? c.classOf2029Onward : c.classOf2026to2028}</div>
-    </div>
+    </div>`;
+  }).join("");
+  return planPage(`<div class="card wide">${creditsTop(plan)}</div>
     <p class="section">${c.creditCategories}</p>
     <div class="card wide date-list">${rows || `<p class="muted" style="margin:0;">${c.planNotHere}</p>`}</div>
     ${schoolLinkCard(SCHOOL_GRADUATION_URL, c.graduationRequirements, c.opensSchoolSite)}`, c.creditsFooter);
 }
 function capstonePage(plan) {
   const c = t();
+  const edit = planEditable();
   const rows = plan.capstone.steps.map((step) => {
     const done = plan.capstone.done.includes(step);
     const title = (c.capstoneTitles && c.capstoneTitles[step]) || step;
-    const note = plan.capstone.notes[step];
+    const note = plan.capstone.notes[step] || "";
+    const mark = edit
+      ? `<button type="button" class="plan-check" data-plan-act="step" data-id="${escapeHtml(step)}" data-fk="step-${escapeHtml(step)}" aria-pressed="${done}" aria-label="${escapeHtml(title)}">${done ? "✓" : ""}</button>`
+      : `<span class="plan-check" aria-hidden="true">${done ? "✓" : ""}</span>`;
+    const noteBox = edit
+      ? `<textarea class="plan-note-box" rows="2" maxlength="${PLAN_LIMITS.note}" data-plan-note="${escapeHtml(step)}" placeholder="${escapeHtml(c.capstoneNotePlaceholder)}" aria-label="${escapeHtml(c.capstoneNoteFor(title))}">${escapeHtml(note)}</textarea>`
+      : (note ? `<div class="plan-note">${escapeHtml(note)}</div>` : "");
     return `<div class="date-row plan-step${done ? " done" : ""}">
-        <span class="plan-check" aria-hidden="true">${done ? "✓" : ""}</span>
-        <div><div class="t">${escapeHtml(title)}<span class="sr-only"> · ${done ? c.capstoneDone : c.capstoneNotDone}</span></div>
+        ${mark}
+        <div class="plan-step-body"><div class="t">${escapeHtml(title)}<span class="sr-only"> · ${done ? c.capstoneDone : c.capstoneNotDone}</span></div>
           <div class="s">${escapeHtml((c.capstoneDetails && c.capstoneDetails[step]) || "")}</div>
-          ${note ? `<div class="plan-note">${escapeHtml(note)}</div>` : ""}</div>
+          ${noteBox}</div>
       </div>`;
   }).join("");
   return planPage(`<div class="card wide">
@@ -149,39 +397,70 @@ function capstonePage(plan) {
     <p class="section">${c.capstoneSteps}</p>
     <div class="card wide date-list">${rows || `<p class="muted" style="margin:0;">${c.planNotHere}</p>`}</div>`, c.capstoneFooter);
 }
-function nextYearPage(plan) {
+function planRecommendedCredits(plan) {
+  return plan.nextYearGrade && plan.nextYearGrade <= 10 ? 7 : 6;
+}
+function nextYearTop(plan) {
   const c = t();
-  const recommended = plan.nextYearGrade && plan.nextYearGrade <= 10 ? 7 : 6;
+  const edit = planEditable();
+  const recommended = planRecommendedCredits(plan);
   const rows = plan.nextYear.map((row) => `<div class="date-row plan-row">
-      <div><div class="t">${escapeHtml(row.title)}</div><div class="s">${escapeHtml([row.code && "#" + row.code, levelLabel(row.level)].filter(Boolean).join(" · "))}</div></div>
-      <span class="plan-side">${escapeHtml(c.creditAmount(planCredits(row.credits), row.halfYear))}</span>
+      <div><div class="t">${escapeHtml(row.title)}</div><div class="s">${escapeHtml([row.code && "#" + row.code, planLevel(row.level), c.creditAmount(planCredits(row.credits), row.halfYear)].filter(Boolean).join(" · "))}</div></div>
+      ${edit && row.id ? `<button type="button" class="ghost plan-small" data-plan-act="courseRemove" data-id="${escapeHtml(row.id)}" data-fk="course-remove-${escapeHtml(row.id)}" aria-label="${escapeHtml(c.planRemoveNamed(row.title))}">${c.planRemove}</button>` : ""}
     </div>`).join("");
-  return planPage(`<div class="card wide">
+  return `<div class="card wide">
       <div class="t">${escapeHtml(c.draftCredits(planCredits(planNextYearCredits(plan)), planCredits(recommended)))}</div>
       ${planBar(planNextYearCredits(plan), recommended)}
       ${plan.nextYearGrade ? `<div class="s" style="margin-top:8px;">${escapeHtml(c.nextYearForGrade(plan.nextYearGrade))}</div>` : ""}
     </div>
     <p class="section">${c.nextYearDraft}</p>
-    ${plan.nextYear.length ? `<div class="card wide date-list">${rows}</div>` : emptyNote(c.nextYearEmpty, c.nextYearEmptyNote)}
+    ${plan.nextYear.length ? `<div class="card wide date-list">${rows}</div>` : emptyNote(c.nextYearEmpty, edit ? c.nextYearEmptyPick : c.nextYearEmptyNote)}`;
+}
+function nextYearPage(plan) {
+  const c = t();
+  const picker = planEditable() ? `<p class="section">${c.nextYearAdd}</p>
+    <div class="card wide"><label class="sr-only" for="planCourseQuery">${c.nextYearSearch}</label><input id="planCourseQuery" type="search" placeholder="${escapeHtml(c.nextYearSearch)}" autocomplete="off" data-fk="course-query">
+      <div id="planCourseList" class="plan-courses"><p class="muted" style="margin:12px 0 0;">${c.loadingShort}</p></div></div>` : "";
+  return planPage(`<div id="planNextYearTop">${nextYearTop(plan)}</div>${picker}
     ${schoolLinkCard(SCHOOL_PROGRAM_URL, c.programOfStudies, c.opensGoogleDoc)}`, c.nextYearFooter);
 }
 function lockerPage(plan) {
   const c = t();
-  const row = (label, value) => `<div class="date-row plan-row"><div class="t">${label}</div><span class="plan-num">${escapeHtml(value || "–")}</span></div>`;
   const any = plan.locker.number || plan.locker.gym || plan.locker.chromebook;
+  if (planEditable()) {
+    const field = (key, label, value) => `<label class="plan-field"><span class="t">${label}</span><input type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" data-plan-locker="${key}" data-fk="locker-${key}" value="${escapeHtml(value)}"></label>`;
+    return planPage(`<div class="card wide">
+        ${field("number", c.lockerNumber, plan.locker.number)}
+        ${field("gym", c.gymLockerNumber, plan.locker.gym)}
+        ${field("chromebook", c.chromebookName, plan.locker.chromebook)}
+      </div>`, isGuestStudent() ? c.lockerFooterGuest : c.lockerFooter);
+  }
+  const row = (label, value) => `<div class="date-row plan-row"><div class="t">${label}</div><span class="plan-num">${escapeHtml(value || "–")}</span></div>`;
   return planPage(any ? `<div class="card wide date-list">
       ${row(c.lockerNumber, plan.locker.number)}
       ${row(c.gymLockerNumber, plan.locker.gym)}
       ${row(c.chromebookName, plan.locker.chromebook)}
-    </div>` : emptyNote(c.lockerEmpty, c.lockerEmptyNote), c.lockerFooter);
+    </div>` : emptyNote(c.lockerEmpty, c.lockerEmptyNote), isGuestStudent() ? c.lockerFooterGuest : c.lockerFooter);
 }
 function agendaPage(plan) {
   const c = t();
+  const edit = planEditable();
   const split = planAgendaSplit(plan);
-  const rows = (list) => list.map((row) => `<div class="date-row"><div class="s">${escapeHtml(schoolDateLine(planDayDate(row.day)))}</div><div class="t">${escapeHtml(row.title)}</div>${row.details ? `<div class="plan-note">${escapeHtml(row.details)}</div>` : ""}</div>`).join("");
-  return planPage(`${split.upcoming.length ? `<div class="card wide date-list">${rows(split.upcoming)}</div>` : emptyNote(c.agendaNothingAhead, c.agendaNothingAheadNote)}
+  const rows = (list) => list.map((row) => `<div class="date-row plan-row">
+      <div><div class="s">${escapeHtml(schoolDateLine(planDayDate(row.day)))}</div><div class="t">${escapeHtml(row.title)}</div>${row.details ? `<div class="plan-note">${escapeHtml(row.details)}</div>` : ""}</div>
+      ${edit && row.id ? `<button type="button" class="ghost plan-small" data-plan-act="agendaRemove" data-id="${escapeHtml(row.id)}" data-fk="agenda-remove-${escapeHtml(row.id)}" aria-label="${escapeHtml(c.planRemoveNamed(row.title))}">${c.planRemove}</button>` : ""}
+    </div>`).join("");
+  const form = edit ? `<div class="card wide">
+      <div class="t">${c.agendaAddTitle}</div>
+      <label class="plan-field"><span class="s">${c.agendaWhat}</span><input id="planAgendaTitle" type="text" maxlength="${PLAN_LIMITS.line}" autocomplete="off" data-fk="agenda-title"></label>
+      <label class="plan-field"><span class="s">${c.agendaWhen}</span><input id="planAgendaDay" type="date" data-fk="agenda-day"></label>
+      <label class="plan-field"><span class="s">${c.agendaDetails}</span><textarea id="planAgendaDetails" rows="2" maxlength="${PLAN_LIMITS.note}"></textarea></label>
+      <p class="error" id="planAgendaError" role="alert"></p>
+      <button type="button" class="primary" data-plan-act="agendaAdd" data-fk="agenda-add">${c.agendaAdd}</button>
+    </div>` : "";
+  return planPage(`${form}${split.upcoming.length ? `<div class="card wide date-list">${rows(split.upcoming)}</div>` : emptyNote(c.agendaNothingAhead, edit ? c.agendaNothingAheadAdd : c.agendaNothingAheadNote)}
     ${split.earlier.length ? `<p class="section">${c.agendaEarlier}</p><div class="card wide date-list past">${rows(split.earlier)}</div>` : ""}
-    <button class="card action wide" type="button" data-go="dates"><div class="row-item"><div><div class="t">${c.importantDates}</div><div class="s note">${c.agendaSchoolDatesNote}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`, c.agendaFooter);
+    <button class="card action wide" type="button" data-go="dates"><div class="row-item"><div><div class="t">${c.importantDates}</div><div class="s note">${c.agendaSchoolDatesNote}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`, isGuestStudent() ? "" : c.agendaFooter);
 }
 
 function renderPlan() {
@@ -193,6 +472,108 @@ function renderPlan() {
     node.innerHTML = planWaiting();
     return;
   }
+  // A button that was just pressed keeps the keyboard's place after the page is redrawn.
+  const focused = document.activeElement && node.contains(document.activeElement) ? document.activeElement.getAttribute("data-fk") : "";
   const pages = { credits: creditsPage, capstone: capstonePage, nextyear: nextYearPage, locker: lockerPage, myagenda: agendaPage };
   node.innerHTML = pages[view](plan);
+  if (focused) {
+    const again = Array.from(node.querySelectorAll("[data-fk]")).find((item) => item.getAttribute("data-fk") === focused && !item.disabled);
+    if (again) again.focus();
+  }
+  if (view === "nextyear" && planEditable()) loadCourseCatalog();
+}
+
+// ---- Next year's course picker (the 2026–27 Program of Studies, the same list as the app) ----
+async function loadCourseCatalog() {
+  if (!window._courseCatalog) {
+    try {
+      const response = await fetch("./program-of-studies.json");
+      const rows = await response.json();
+      window._courseCatalog = (Array.isArray(rows) ? rows : []).filter((row) => planIsObject(row) && row.id && row.title).map((row) => Object.assign(planCourseRow(row), {
+        department: planText(row.department, PLAN_LIMITS.id), grades: Array.isArray(row.grades) ? row.grades.map(Number) : []
+      }));
+    } catch (_) {
+      window._courseCatalog = null;
+    }
+  }
+  paintCoursePicker();
+}
+function courseMatches(course, query, grade) {
+  if (grade && course.grades.length && !course.grades.includes(grade)) return false;
+  return !query || (course.title + " " + course.code).toLowerCase().includes(query);
+}
+function paintCoursePicker() {
+  const node = document.getElementById("planCourseList");
+  const plan = planState();
+  if (!node || !plan) return;
+  const c = t();
+  if (!window._courseCatalog) {
+    node.innerHTML = `<p class="muted" style="margin:12px 0 0;">${c.nextYearCatalogFail}</p>`;
+    return;
+  }
+  const query = ((document.getElementById("planCourseQuery") || {}).value || "").trim().toLowerCase();
+  const chosen = new Set(plan.nextYear.map((row) => row.id));
+  const open = new Set(Array.from(node.querySelectorAll("details[open]")).map((item) => item.getAttribute("data-dept")));
+  const groups = PLAN_DEPARTMENTS.map((dept) => [dept, window._courseCatalog.filter((course) => course.department === dept && courseMatches(course, query, plan.nextYearGrade))]).filter((group) => group[1].length);
+  node.innerHTML = groups.length ? groups.map(([dept, courses]) => `<details class="plan-dept" data-dept="${dept}"${query || open.has(dept) ? " open" : ""}>
+      <summary>${escapeHtml((c.planDepartments && c.planDepartments[dept]) || dept)} <span class="s">${courses.length}</span></summary>
+      ${courses.map((course) => `<label class="plan-course"><input type="checkbox" data-plan-course="${escapeHtml(course.id)}"${chosen.has(course.id) ? " checked" : ""}>
+        <span><span class="t">${escapeHtml(course.title)}</span><span class="s">${escapeHtml(["#" + course.code, planLevel(course.level), c.creditAmount(planCredits(course.credits), course.halfYear)].join(" · "))}</span></span></label>`).join("")}
+    </details>`).join("") : `<p class="muted" style="margin:12px 0 0;">${c.nextYearNoMatch}</p>`;
+}
+function setCourseChosen(id, chosen) {
+  const plan = planState();
+  if (!plan) return;
+  const course = (window._courseCatalog || []).find((row) => row.id === id);
+  let list = plan.nextYear.filter((row) => row.id !== id);
+  if (chosen && course && list.length < PLAN_LIMITS.courses) list = list.concat([planCourseRow(course)]);
+  // Only the top of the page is redrawn, so the open department and the scroll position stay put.
+  if (!planEdit({ nextYear: list }, true)) return;
+  if (isGuestStudent() || parsePlanPatch(window._planPatch)) {
+    const top = document.getElementById("planNextYearTop");
+    if (top) top.innerHTML = nextYearTop(planState());
+  }
+  paintCoursePicker();
+}
+
+// ---- Clicks and typed changes on these pages (called from app.js) ----
+function planClick(target) {
+  const act = target.getAttribute("data-plan-act");
+  const id = target.getAttribute("data-id") || "";
+  const plan = planState();
+  if (act === "apple") { planAppleAction(); return; }
+  if (!plan) return;
+  if (act === "credit") {
+    const row = plan.credits.find((item) => item.id === id);
+    if (row) planEdit({ credits: { [id]: Math.min(Math.max(row.earned + Number(target.getAttribute("data-step")), 0), 12) } });
+  }
+  if (act === "step") planEdit({ capstone: { done: { [id]: !plan.capstone.done.includes(id) }, notes: {} } });
+  if (act === "courseRemove") planEdit({ nextYear: plan.nextYear.filter((row) => row.id !== id) });
+  if (act === "agendaRemove") planEdit({ agenda: { add: [], remove: [id] } });
+  if (act === "agendaAdd") {
+    const title = planText((document.getElementById("planAgendaTitle") || {}).value, PLAN_LIMITS.line);
+    const day = (document.getElementById("planAgendaDay") || {}).value || "";
+    const details = planText((document.getElementById("planAgendaDetails") || {}).value, PLAN_LIMITS.note);
+    const error = document.getElementById("planAgendaError");
+    if (!title || !planIsDay(day)) {
+      if (error) error.textContent = t().agendaNeedBoth;
+      return;
+    }
+    if (plan.agenda.length >= PLAN_LIMITS.events) {
+      if (error) error.textContent = t().agendaFull;
+      return;
+    }
+    planEdit({ agenda: { add: [{ id: planNewId(), title, details, day }], remove: [] } });
+  }
+}
+// True when the changed field was one of these pages' own.
+function planChanged(target) {
+  if (!target || !target.getAttribute) return false;
+  const note = target.getAttribute("data-plan-note");
+  if (note) { planEdit({ capstone: { done: {}, notes: { [note]: String(target.value || "") } } }, true); return true; }
+  const locker = target.getAttribute("data-plan-locker");
+  if (locker) { planEdit({ locker: { [locker]: String(target.value || "") } }, true); return true; }
+  const course = target.getAttribute("data-plan-course");
+  if (course) { setCourseChosen(course, !!target.checked); return true; }
+  return false;
 }

@@ -252,6 +252,11 @@ document.body.addEventListener("click", (event) => {
     window.location.href = mail.dataset.mail;
     return;
   }
+  const planAct = event.target.closest("[data-plan-act]");
+  if (planAct) {
+    planClick(planAct);
+    return;
+  }
   const action = event.target.closest("[data-action]");
   if (action) {
     const name = action.dataset.action;
@@ -348,7 +353,7 @@ document.body.addEventListener("click", (event) => {
     if (name === "openResource") openResource(action.dataset.classId || "", action.dataset.resource || "");
     if (name === "openReadySet") startLearnQuiz(action.dataset.set || "");
     if (name === "qlClose") {
-      window._studyMode = { type: "readySets" };
+      window._studyMode = { type: "readySets", sets: (window._ql && window._ql.sets) || "spanish" };
       renderStudy();
     }
     if (name === "qlPick") {
@@ -410,13 +415,22 @@ document.body.addEventListener("click", (event) => {
       startQuiz((window._studyPairs || []).filter((pair) => pair.back));
       renderStudy();
     }
+    if (name === "quizNext") {
+      const quiz = window._quiz;
+      if (quiz && Number.isInteger(quiz.picked)) {
+        quiz.picked = null;
+        quiz.index += 1;
+        renderStudy();
+      }
+    }
     if (name === "quizPick") {
       const quiz = window._quiz;
       if (quiz && quiz.order[quiz.index]) {
         const pick = Number(action.dataset.pick);
         const choices = quiz.choices[quiz.index] || [];
+        if (Number.isInteger(quiz.picked) || !(pick >= 0 && pick < choices.length)) return;
         if (choices[pick] === quiz.order[quiz.index].back) quiz.correct += 1;
-        quiz.index += 1;
+        quiz.picked = pick;
         renderStudy();
       }
     }
@@ -440,11 +454,13 @@ document.body.addEventListener("click", (event) => {
   if (event.target.id === "enterSite" || event.target.closest("#enterSite")) enterWithCode();
 });
 document.body.addEventListener("input", (event) => {
+  if (event.target.id === "planCourseQuery") paintCoursePicker();
   if (event.target.id === "staffQuery") renderStaff(event.target.value);
   if (event.target.id === "passQuery") paintPassLog();
   if (event.target.id === "auditQuery") paintAuditLog();
 });
 document.body.addEventListener("change", (event) => {
+  if (planChanged(event.target)) return;
   if (event.target.dataset && event.target.dataset.gradeFor) setGuestLetterGrade(event.target.dataset.gradeFor, event.target.value);
   if (event.target.id === "guestRole") {
     const err = document.getElementById("setupError");

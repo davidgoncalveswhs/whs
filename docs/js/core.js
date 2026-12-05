@@ -529,6 +529,7 @@ function confirmSignOutOnly() {
     <button class="ghost" type="button" data-action="closeSheet" style="width:100%;margin-top:8px;">${c.signOutCancel}</button>`);
 }
 function signOutThisDevice(message) {
+  if (typeof forgetPlanEdits === "function") forgetPlanEdits();
   closeSheet();
   forgetLocalProfile();
   applyAvatar("");

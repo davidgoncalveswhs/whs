@@ -419,7 +419,10 @@ async function profileSecrets(record, code) {
     grade: await sealedOrPlain(code, fieldValue(record, "gradeSeal"), fieldValue(record, "grade"), passRecordName(record), "gradeSeal"),
     photo: photoFile ? imageValueFromBytes(photoFile) : await sealedOrPlain(code, fieldValue(record, "photoSeal"), fieldValue(record, "profilePhoto"), passRecordName(record), "photoSeal"),
     swipe: swipeFile ? imageValueFromBytes(swipeFile) : await sealedOrPlain(code, fieldValue(record, "swipeSeal"), fieldValue(record, "swipeCard"), passRecordName(record), "swipeSeal"),
-    study: studyFile ? new TextDecoder().decode(studyFile) : await sealedOrPlain(code, fieldValue(record, "studySeal"), fieldValue(record, "studyJSON"), passRecordName(record), "studySeal")
+    study: studyFile ? new TextDecoder().decode(studyFile) : await sealedOrPlain(code, fieldValue(record, "studySeal"), fieldValue(record, "studyJSON"), passRecordName(record), "studySeal"),
+    // Planning changes made on this website that the app has not picked up yet share the studySeal field,
+    // tied to their own label so they can never be read as anything else.
+    planEdits: String(fieldValue(record, "studySeal") || "").indexOf(SEAL_PREFIX) === 0 ? await openSeal(code, fieldValue(record, "studySeal"), passRecordName(record), "planEdits") : ""
   };
 }
 function isGateRecordName(id) {
