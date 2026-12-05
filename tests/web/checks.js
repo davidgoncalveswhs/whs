@@ -343,7 +343,28 @@ window.runWhsChecks = async function runWhsChecks() {
       stub("ckWebAuthToken", () => "test");
       show("issuepass"); await sleep(80);
       check(!!document.getElementById("regSetupCode") && !!document.getElementById("staffRegisterId"), "staff see the registration form on the Issue a Pass screen");
-      ["QRSTU23456", "AAAAA22222", "BBBBB33333", "CCCCC44444", "DDDDD55555"].forEach(forgetCodeKey);
+      // The button itself, start to finish, as a teacher on the website would use it.
+      stub("ensureSavedStaffSession", async () => true);
+      const appleWas = [window._appleReady, window._appleNeedsRenew];
+      window._appleReady = true; window._appleNeedsRenew = false;
+      document.getElementById("staffRegisterId").click(); await sleep(60);
+      check(document.getElementById("staffRegError").textContent === t().staffRegNeedFields, "an empty registration form says what is missing");
+      document.getElementById("regStudentID").value = addr.id;
+      document.getElementById("regStudentName").value = "Ana Ruiz";
+      document.getElementById("regSetupCode").value = "eeeee-66666";
+      document.getElementById("staffRegisterId").click();
+      for (let i = 0; i < 100 && document.getElementById("staffRegError").className !== "ok"; i++) await sleep(50);
+      check(document.getElementById("staffRegError").className === "ok" && document.getElementById("staffRegError").textContent === t().staffRegDone
+        && cloud.has(await addrGrantRecordName("EEEEE66666")) && document.getElementById("regSetupCode").value === "",
+        "a teacher on the website registers a student by filling in the form and pressing the button");
+      asRole("administrator"); useCloud();
+      show("issuepass"); await sleep(80);
+      check(!!document.getElementById("staffRegisterId"), "administrators on the website get the registration form too");
+      asRole("student");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "FFFFF77777")).state === "invalid", "a student can't register anyone");
+      await cleanUpAddressGrants(true);
+      window._appleReady = appleWas[0]; window._appleNeedsRenew = appleWas[1];
+      ["QRSTU23456", "AAAAA22222", "BBBBB33333", "CCCCC44444", "DDDDD55555", "EEEEE66666", "FFFFF77777"].forEach(forgetCodeKey);
       restore(); show("home");
     }
 
