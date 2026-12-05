@@ -560,7 +560,8 @@ function staffHelpStudentIDCard(known) {
       ${profile && profile.keyStored === false ? `<p class="muted" id="studentIdNotKept" style="margin:0 0 10px;color:var(--danger);">${c.studentIdNotKept}</p>` : ""}
       ${registered ? "" : `${qrSVG(qrSetupText(code), c.studentIdQrLabel)}
       <div class="s web-code" id="setupCodeValue" style="margin:0 0 6px;">${escapeHtml(formatWebKey(code))}</div>
-      <p class="muted" id="setupCodeState" role="status" style="margin:0 0 10px;">${c.studentIdWaiting}</p>`}
+      <p class="muted" id="setupCodeState" role="status" style="margin:0 0 4px;">${c.studentIdWaiting}</p>
+      <p class="muted" id="setupCodeLeft" style="margin:0 0 10px;"></p>`}
       <p class="error" id="studentIdError" role="alert"></p>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         ${registered
@@ -596,13 +597,22 @@ async function checkSetupCode(manual) {
     line.textContent = result === "unavailable" ? c.studentIdUnknown : (manual ? c.studentIdNotYet : c.studentIdWaiting);
   }
 }
+function paintSetupCodeLeft() {
+  const node = document.getElementById("setupCodeLeft");
+  const setup = window._addrSetup;
+  if (!node || !setup) return;
+  const left = SETUP_CODE_MINUTES * 60 * 1000 - (Date.now() - setup.at);
+  node.textContent = left > 0 ? t().studentIdCodeLeft(Math.max(1, Math.ceil(left / 60000))) : "";
+}
 function watchSetupCode() {
   clearInterval(window._setupCodeTimer);
   if (!document.getElementById("setupCodeState")) return;
   window._setupCodeTimer = setInterval(() => {
     if (!document.getElementById("setupCodeState") || !window._addrSetup) { clearInterval(window._setupCodeTimer); return; }
+    paintSetupCodeLeft();
     if (!document.hidden) checkSetupCode(false);
-  }, 5000);
+  }, 3000);
+  paintSetupCodeLeft();
 }
 function newSetupCode() {
   if (!profile || !isGuestStudent()) return;
@@ -692,6 +702,8 @@ async function staffRegisterAction() {
     show(c.staffRegNeedFields, false);
     return;
   }
+  // A wrong name can't be corrected later without the student and a new code, so it is read back.
+  if (!window.confirm(c.staffRegConfirm(value("regStudentID"), addrCleanName(value("regStudentName"))))) return;
   // Opened now, while this is still the click, in case Apple has to be asked again.
   const renewWindow = window._appleReady && !window._appleNeedsRenew ? null : window.open("", "whsAppleRenew", "width=640,height=720");
   window._staffRegBusy = true;

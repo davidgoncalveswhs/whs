@@ -249,6 +249,22 @@ function addrBlockedCreators(record, tag) {
   if (String(fieldValue(record, "destination") || "") !== tag) return [];
   return parsePassIDs(fieldValue(record, "passIDs"));
 }
+// As above, but a block only counts when CloudKit shows administrators alone wrote it, as in the
+// app: any teacher account could save a record under a block's name. Null when that couldn't be
+// checked, which callers treat as "don't go ahead".
+async function addrBlockedCreatorsChecked(record, tag) {
+  const listed = addrBlockedCreators(record, tag);
+  if (!listed.length) return [];
+  const writers = [record.created && record.created.userRecordName, record.modified && record.modified.userRecordName]
+    .map((user) => String(user || "")).filter(Boolean);
+  if (!writers.length) return null;
+  for (const user of [...new Set(writers)]) {
+    const role = await fetchStaffRole(user);
+    if (role.state === "error") return null;
+    if (role.state !== "staff" || role.role !== "administrator") return [];
+  }
+  return listed;
+}
 // Names from an address card are typed by whoever registered the ID, so line breaks and invisible
 // or text-direction characters are taken out before a name is shown.
 function addrCleanName(text) {
@@ -280,6 +296,7 @@ function issuePassConfirmText(c, found, typedName, now) {
     const day = new Date(registeredAt).toLocaleDateString(lang === "es" ? "es-US" : "en-US", format);
     lines.push((recent ? c.issuePassRegisteredRecently : c.issuePassRegisteredOn).replace("{date}", () => day));
   }
+  if (found && found.staffMade) lines.push(c.issuePassStaffMade);
   if (!name) lines.push(c.issuePassWarnNoName);
   else if (addrNamesDiffer(name, typed)) {
     lines.push(c.issuePassWarnNameDiffers.replace("{typed}", () => typed).replace("{name}", () => name));
@@ -301,9 +318,10 @@ async function lookupPassAddress(studentID) {
   if (!record) return { state: "missing" };
   // An administrator removed this account's registration of this ID: it stays removed even if the
   // same account registers again.
-  const blocked = addrBlockedCreators(looked.records.get(blockName), tag);
+  const blocked = await addrBlockedCreatorsChecked(looked.records.get(blockName), tag);
+  const creator = String((record.created && record.created.userRecordName) || "");
+  if (!blocked) return { state: "error", reason: "blocked-unknown" };
   if (blocked.length) {
-    const creator = String((record.created && record.created.userRecordName) || "");
     // Without the creator there is no telling whether this is the blocked registration, so don't send.
     if (!creator) return { state: "error", reason: "blocked-unknown" };
     if (blocked.includes(creator)) return { state: "missing" };
@@ -325,7 +343,11 @@ async function lookupPassAddress(studentID) {
   }
   // CloudKit sets the creation time, so whoever registered the ID can't change it.
   const registeredAt = Number(record.created && record.created.timestamp) || 0;
-  return { state: "found", tag, encryptionKey: card.encryptionKey, name: studentName, registeredAt };
+  // A staff account made this card for a student who uses the website. Its key lives only in that
+  // student's browser, so staff are told: if the browser was cleared, passes go nowhere.
+  let staffMade = false;
+  if (creator) { try { staffMade = (await fetchStaffRole(creator)).state === "staff"; } catch (_) { staffMade = false; } }
+  return { state: "found", tag, encryptionKey: card.encryptionKey, name: studentName, registeredAt, staffMade };
 }
 // The inbox slots whose pass is revoked, cleared, or no longer there, so their place can go to a
 // new pass. A slot is only offered when that is known for sure; if it can't be checked, none are.
@@ -479,7 +501,8 @@ async function publishWebAddress(code, tag, freshKey) {
   let me = "";
   try { me = await ckUserRecordName(); } catch (_) { me = ""; }
   // An administrator removed this account's registration of this ID: it isn't put back.
-  const blocked = addrBlockedCreators(looked.records.get(blockName), tag);
+  const blocked = await addrBlockedCreatorsChecked(looked.records.get(blockName), tag);
+  if (!blocked) return "unavailable";
   if (blocked.length) {
     if (!me) return "unavailable";
     if (blocked.includes(me)) return "taken";
@@ -617,7 +640,10 @@ async function refreshWebAddressName(access, sealedNames, school) {
 // with a one-time setup code shown on the student's screen. The student's browser reads the grant
 // (reading needs no sign-in), keeps the key inside its locally sealed profile, and the staff
 // device deletes the grant a few minutes later. WHSPassAddressCloud.staffRegister is the app's side.
-const ADDR_GRANT_KEPT_MS = 10 * 60 * 1000;
+// How long the student's key waits in the school database. The student's browser looks every few
+// seconds, so this only needs to cover a slow connection; anyone else who saw the setup code has
+// the same short time.
+const ADDR_GRANT_KEPT_MS = 90 * 1000;
 async function addrGrantRecordName(setupCode) {
   const tag = await privateCodeTag(normalizeCode(setupCode));
   return tag ? "addrgrant.v1." + tag : "";
@@ -723,7 +749,9 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
     let me = "";
     try { me = await ckUserRecordName(); } catch (_) { me = ""; }
     if (!me) return { state: "unavailable" };
-    if (addrBlockedCreators(looked.records.get(blockName), tag).includes(me)) return { state: "blocked" };
+    const blocked = await addrBlockedCreatorsChecked(looked.records.get(blockName), tag);
+    if (!blocked) return { state: "unavailable" };
+    if (blocked.includes(me)) return { state: "blocked" };
     // CloudKit lets only its creator change a card. An administrator may delete one that another
     // staff member made for a website student and start again, so the office can re-register a
     // student whoever did it first. A card a student's own account made is never replaced here.

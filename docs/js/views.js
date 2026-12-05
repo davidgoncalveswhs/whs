@@ -119,12 +119,12 @@ function renderMore() {
       ${adminTools}
       ${guestWebCodeCard() ? `<p class="section">${c.morePasses}</p>${guestWebCodeCard()}` : ""}
       <p class="section">${c.moreDevice}</p>
-      ${isGuest() ? guestHomeCard() : ""}
+      ${isGuest() ? guestHomeCard().replace('class="card action"', 'class="card action wide"') : ""}
       <div class="card wide"><div class="t">${c.language}</div>${languagePicker()}</div>
       <p class="section">${c.moreLeave}</p>
-      ${isGuest() ? `<button class="card action" type="button" data-action="useCode"><div class="t">${c.useCode}</div><div class="s note">${profile && profile.cloudSaved ? c.useCodeNote : c.useCodeNoteLocal}</div></button>` : ""}
-      ${profile && profile.key && currentRole() === "student" ? `<button class="card action" type="button" data-action="askSignOutOnly"><div class="t">${c.signOutOnly}</div><div class="s note">${profile.cloudSaved || !isGuest() ? c.signOutOnlyNote : c.signOutOnlyNoteLocal}</div></button>` : ""}
-      <button class="card action" type="button" id="signOutProfile"><div class="t" style="color:var(--danger);">${c.signOut}</div><div class="s note">${c.signOutNote}</div></button>
+      ${isGuest() ? `<button class="card action wide" type="button" data-action="useCode"><div class="t">${c.useCode}</div><div class="s note">${profile && profile.cloudSaved ? c.useCodeNote : c.useCodeNoteLocal}</div></button>` : ""}
+      ${profile && profile.key && currentRole() === "student" ? `<button class="card action wide" type="button" data-action="askSignOutOnly"><div class="t">${c.signOutOnly}</div><div class="s note">${profile.cloudSaved || !isGuest() ? c.signOutOnlyNote : c.signOutOnlyNoteLocal}</div></button>` : ""}
+      <button class="card action wide" type="button" id="signOutProfile"><div class="t" style="color:var(--danger);">${c.signOut}</div><div class="s note">${c.signOutNote}</div></button>
     </div>`;
   const tokenEl = document.getElementById("token");
   const envEl = document.getElementById("env");

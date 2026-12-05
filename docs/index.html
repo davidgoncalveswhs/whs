@@ -524,6 +524,8 @@
     details.admin { background: var(--paper); border-radius: 28px; padding: 16px; }
     details.admin summary { cursor: pointer; font-weight: 700; color: var(--muted); font-size: 0.875rem; }
     .toolbar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; grid-column: 1 / -1; }
+    /* On the page itself a plain button is the page's own colour in light appearance, so it gets the card colour. */
+    .toolbar > .ghost { background: var(--paper); }
     .pass-grid, .people-grid {
       display: grid; gap: 14px; grid-template-columns: 1fr;
     }
@@ -699,15 +701,15 @@
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
   <!-- App code, in load order. Each file shares one global scope with the others. -->
-  <script src="./js/strings.js?v=26"></script>
+  <script src="./js/strings.js?v=27"></script>
   <script src="./js/core.js?v=21"></script>
   <script src="./js/cloud.js?v=16"></script>
   <script src="./js/address.js?v=4"></script>
   <script src="./js/qr.js?v=1"></script>
-  <script src="./js/staff.js?v=22"></script>
-  <script src="./js/views.js?v=21"></script>
-  <script src="./js/passes.js?v=23"></script>
+  <script src="./js/staff.js?v=23"></script>
+  <script src="./js/views.js?v=22"></script>
+  <script src="./js/passes.js?v=24"></script>
   <script src="./js/news.js?v=17"></script>
-  <script src="./app.js?v=20"></script>
+  <script src="./app.js?v=21"></script>
 </body>
 </html>

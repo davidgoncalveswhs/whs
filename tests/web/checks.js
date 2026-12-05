@@ -174,6 +174,7 @@ window.runWhsChecks = async function runWhsChecks() {
       const me = "_me";
       const put = (record, owner) => cloud.set(record.recordName, { ...record, created: { userRecordName: owner, timestamp: Date.now() } });
       stub("ensureCloud", async () => {});
+      stub("fetchStaffRole", async (user) => (user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: user === "_down" ? "error" : "none" }));
       stub("ckUserRecordName", async () => me);
       stub("lookupNamed", async (names) => ({ ok: true, records: new Map(names.filter((n) => cloud.has(n)).map((n) => [n, cloud.get(n)])) }));
       stub("restModify", async (record, op) => {
@@ -223,6 +224,13 @@ window.runWhsChecks = async function runWhsChecks() {
 
       put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_admin");
       check(await registerWebStudentID(addr.id) === "taken" && !cloud.has(cardName), "an account an administrator removed can't register that ID again from the website");
+      cloud.delete(addrBlockRecordName(tag));
+      put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_teacher");
+      check(await registerWebStudentID(addr.id) === "registered", "a block a teacher's account wrote doesn't stop a student registering");
+      cloud.delete(addrBlockRecordName(tag));
+      check(await registerWebStudentID("7777") === "registered" && !cloud.has(cardName) && (await access()).tag === otherTag, "and the student can go back to the other ID");
+      put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_down");
+      check(await registerWebStudentID(addr.id) === "unavailable" && !cloud.has(cardName), "a block whose writer can't be checked stops registration for now");
       cloud.delete(addrBlockRecordName(tag));
 
       const beforeMove = (await access()).publicKey;
@@ -291,6 +299,9 @@ window.runWhsChecks = async function runWhsChecks() {
       show("more"); await sleep(80);
       check(!!document.getElementById("setupCodeValue") && !document.getElementById("studentIdInput"), "a student who isn't signed in with Apple is shown a setup code, not a sign-in request");
       check(!!document.querySelector("#studentIdSetup svg.qr") && !document.getElementById("studentIdNotKept"), "the setup code is also shown as a QR code");
+      paintSetupCodeLeft();
+      check(document.getElementById("setupCodeLeft").textContent === t().studentIdCodeLeft(15), "the setup code shows how long it is good for");
+      check(ADDR_GRANT_KEPT_MS <= 2 * 60 * 1000, "the student's key waits in the school database for two minutes at most");
       profile.keyStored = false; renderMore();
       check(!!document.getElementById("studentIdNotKept"), "a student who isn't kept signed in is warned the registration won't last");
       delete profile.keyStored;
@@ -376,6 +387,8 @@ window.runWhsChecks = async function runWhsChecks() {
       check(!!document.getElementById("regSetupCode") && !!document.getElementById("staffRegisterId") && document.querySelector("nav.tabs [data-view=more]").getAttribute("aria-current") === "page", "staff have a Register a student screen under More");
       // The button itself, start to finish, as a teacher on the website would use it.
       stub("ensureSavedStaffSession", async () => true);
+      const asked = [];
+      stub("confirm", (text) => { asked.push(text); return true; });
       const appleWas = [window._appleReady, window._appleNeedsRenew];
       window._appleReady = true; window._appleNeedsRenew = false;
       document.getElementById("staffRegisterId").click(); await sleep(60);
@@ -388,6 +401,7 @@ window.runWhsChecks = async function runWhsChecks() {
       check(document.getElementById("staffRegError").className === "ok" && document.getElementById("staffRegError").textContent === t().staffRegDone
         && cloud.has(await addrGrantRecordName("EEEEE66666")) && document.getElementById("regSetupCode").value === "",
         "a teacher on the website registers a student by filling in the form and pressing the button");
+      check(asked.length === 1 && asked[0].includes("Ana Ruiz") && asked[0].includes(addr.id), "the ID and name are read back before a student is registered");
       const sendNext = document.getElementById("staffRegSendPass");
       check(!!sendNext && sendNext.textContent === t().staffRegSendPass("Ana Ruiz"), "after registering, staff are offered a pass for that student");
       if (sendNext) sendNext.click();
@@ -514,9 +528,10 @@ window.runWhsChecks = async function runWhsChecks() {
 
     // Looking up an ID: failures, removed registrations, and records staff didn't make.
     const cardRecord = (creator) => ({ recordName: addrCardRecordName(addr.tag), recordType: "WHSWebProfile", created: { timestamp: 1700000000000, userRecordName: creator }, fields: { role: { value: "address" }, nameSeal: { value: addr.card } } });
-    const blockRecord = (type, list) => ({ recordName: addrBlockRecordName(addr.tag), recordType: type, fields: { kind: { value: "addrblock" }, destination: { value: addr.tag }, passIDs: { value: list } } });
+    const blockRecord = (type, list, writer = "_admin", editor = writer) => ({ recordName: addrBlockRecordName(addr.tag), recordType: type, created: { userRecordName: writer }, modified: { userRecordName: editor }, fields: { kind: { value: "addrblock" }, destination: { value: addr.tag }, passIDs: { value: list } } });
     const lookWith = (ok, rows) => stub("lookupNamed", async () => ({ ok, records: new Map(rows.map((row) => [row.recordName, row])) }));
     stub("addressSchoolKeys", async () => addrSchool);
+    stub("fetchStaffRole", async (user) => (user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: user === "_down" ? "error" : "none" }));
     lookWith(false, []);
     check((await lookupPassAddress(addr.id)).state === "error", "a lookup that couldn't finish is not reported as an unregistered ID");
     lookWith(true, []);
@@ -530,6 +545,14 @@ window.runWhsChecks = async function runWhsChecks() {
     check((await lookupPassAddress(addr.id)).state === "found", "a block on another account doesn't hide this registration");
     lookWith(true, [cardRecord("_student"), blockRecord("WHSWebProfile", "_student")]);
     check((await lookupPassAddress(addr.id)).state === "found", "a block record staff didn't make is ignored");
+    lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_student", "_teacher")]);
+    check((await lookupPassAddress(addr.id)).state === "found", "a block a teacher's account wrote doesn't hide a registration");
+    lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_student", "_admin", "_teacher")]);
+    check((await lookupPassAddress(addr.id)).state === "found", "a block a teacher's account changed afterwards doesn't count either");
+    lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_student", "_down")]);
+    check((await lookupPassAddress(addr.id)).state === "error", "a block whose writer can't be checked stops the send rather than being ignored");
+    lookWith(true, [cardRecord("_teacher")]);
+    check((await lookupPassAddress(addr.id)).staffMade === true && lookedUp.staffMade === false, "a lookup says when a staff member made the registration");
     lookWith(true, [cardRecord(""), blockRecord("WHSTeacherPass", "_other")]);
     check((await lookupPassAddress(addr.id)).state === "error", "with a block in place, a registration whose creator isn't known is not used");
     check(collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSWebProfile", fields: {} }, { recordName: "cleared.P-8", recordType: "WHSWebProfile", fields: {} }]).size === 0
