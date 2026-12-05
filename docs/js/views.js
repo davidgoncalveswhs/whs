@@ -67,6 +67,7 @@ function renderHome() {
     cards = `
       ${isPairedStudent() ? `${swipeTile}
       ${passTile}` : (isGuestStudent() ? `${swipeTile}${canSeeOwnPasses() ? passTile : ""}` : "")}
+      ${planHomeTile()}
       ${homeLunchWireNews()}`;
   }
   document.getElementById("view-home").innerHTML = `<div class="dash">${cards}</div>`;
@@ -718,7 +719,8 @@ function renderStudy() {
         <button class="ghost" type="button" data-action="prevCard">${c.previous}</button>
         <button class="ghost" type="button" data-action="nextCard">${c.next}</button>
         <button class="ghost" type="button" data-action="startQuiz">${c.quiz}</button>
-      </div>`;
+      </div>
+      <p class="muted plan-foot">${c.cardKeysHint}</p>`;
     return;
   }
   node.innerHTML = `${back}<div class="card wide"><p class="muted" style="margin:0;">${c.noResources}</p></div>`;
@@ -750,7 +752,8 @@ function renderQuiz(node, back, pairs) {
   const mark = (choice, i) => (!answered ? "" : choice === current.back ? " ok" : i === quiz.picked ? " bad" : " dim");
   node.innerHTML = `${back}
     <div class="s">${quiz.index + 1} / ${quiz.order.length}</div>
-    <div class="card wide"><div class="t">${escapeHtml(current.front)}</div></div>
+    ${planBar(quiz.index + (answered ? 1 : 0), quiz.order.length)}
+    <div class="card wide" style="margin-top:12px;"><div class="t">${escapeHtml(current.front)}</div></div>
     ${choices.map((choice, i) => `<button class="quiz-choice${mark(choice, i)}" type="button" data-action="quizPick" data-pick="${i}"${answered ? " disabled" : ""}>${escapeHtml(choice)}</button>`).join("")}
     <p class="muted" id="quizNote" role="status" aria-live="polite">${answered ? (right ? c.quizRight : c.quizWrong) : ""}</p>
     ${answered ? `<button class="primary" type="button" data-action="quizNext" id="quizNextBtn">${quiz.index + 1 >= quiz.order.length ? c.quizFinish : c.next}</button>` : ""}`;
@@ -793,6 +796,7 @@ function startLearnQuiz(setId) {
   };
   loadLearnOptions();
   window._studyMode = { type: "learn" };
+  window._studyTitle = t()[set.nameKey] || "";
   show("study");
   renderStudy();
 }
@@ -878,6 +882,8 @@ function openResource(classID, resourceID) {
   window._classID = classID;
   const course = classById(classID);
   const resource = resourcesFor(course || { category: "" }).find((item) => item.id === resourceID);
+  window._studyTitle = (resource && resource.title) || "";
+  window._studyHome = window._studyTitle;
   if (!resource || resource.kind === "phone") {
     window._studyMode = { type: "phone" };
   } else if (resource.kind === "folder") {

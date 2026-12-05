@@ -1155,11 +1155,15 @@ window.runWhsChecks = async function runWhsChecks() {
     forgetPlanEdits();
     window._study = appStudy;
     renderMore();
-    const more = document.getElementById("view-more");
-    check(PLAN_VIEWS.every((id) => !!more.querySelector('[data-go="' + id + '"]')) && more.querySelector('[data-plan-line="credits"]').textContent === "14 of 26 credits" && more.querySelector('[data-plan-line="capstone"]').textContent === "2 of 8 complete" && more.querySelector('[data-plan-line="locker"]').textContent === "Locker 214 · Gym B-17", "More lists a paired student's planning pages with a summary of each");
+    renderHome();
+    check(!!document.querySelector('#view-more [data-go="planning"]') && !!document.querySelector('#view-home [data-go="planning"]') && document.querySelector('#view-home [data-plan-line="hub"]').textContent.indexOf("14 of 26 credits") === 0, "Home and More each have one way in to My planning, with the credit count on it");
+    show("planning");
+    const more = document.getElementById("view-planning");
+    check(view === "planning" && document.title === "My planning · WHS" && PLAN_VIEWS.every((id) => !!more.querySelector('[data-go="' + id + '"]')) && more.querySelector('[data-plan-line="credits"]').textContent === "14 of 26 credits" && more.querySelector('[data-plan-line="capstone"]').textContent === "2 of 8 complete" && more.querySelector('[data-plan-line="locker"]').textContent === "Locker 214 · Gym B-17" && more.querySelector('[data-view="home"]') !== null, "My planning lists the five pages with a summary of each");
     show("credits");
     const creditsView = document.getElementById("view-credits");
     check(view === "credits" && document.title === "Graduation Credits · WHS" && creditsView.querySelectorAll(".date-row").length === 7 && creditsView.textContent.includes("Physical Education and Health") && creditsView.textContent.includes("Starting with the Class of 2029") && !creditsView.querySelector("input, select, textarea, .plan-step-btn"), "without Apple sign-in the graduation credits page is read-only");
+    check(creditsView.querySelector('.toolbar [data-view="planning"]') !== null && document.getElementById("planStatus").classList.contains("hidden"), "Back leads to My planning, and no notice shows when nothing has happened");
     check(!planEditable() && planNeedsApple() && !!creditsView.querySelector('[data-plan-act="apple"]') && planEdit({ credits: { stem: 9 } }) === false && window._planPatch === null, "and it offers Sign in with Apple instead of letting anything change");
     show("capstone");
     const capstoneView = document.getElementById("view-capstone");
@@ -1194,6 +1198,10 @@ window.runWhsChecks = async function runWhsChecks() {
     check(planState().credits.find((row) => row.id === "stem").earned === 5.5 && window._planDirty === true && document.querySelector('[data-plan-act="credit"][data-id="stem"][data-step="0.5"]') === document.activeElement && document.getElementById("view-credits").textContent.includes("14.5 of 26 credits") && appPlan.credits.find((row) => row.id === "stem").earned === 5, "pressing + adds half a credit on the page and keeps the keyboard's place");
     show("capstone");
     document.querySelector('#view-capstone [data-plan-act="step"][data-id="proposal"]').click();
+    check(!document.querySelector('#view-capstone [data-plan-note="research"]') && !!document.querySelector('#view-capstone [data-plan-note="topic"]') && document.querySelectorAll('#view-capstone [data-plan-act="noteOpen"]').length === 6, "a step shows a note box only once it has a note, or one is asked for");
+    document.querySelector('#view-capstone [data-plan-act="noteOpen"][data-id="research"]').focus();
+    document.querySelector('#view-capstone [data-plan-act="noteOpen"][data-id="research"]').click();
+    check(document.activeElement === document.querySelector('#view-capstone [data-plan-note="research"]'), "Add a note opens the box and puts the cursor in it");
     const noteBox = document.querySelector('#view-capstone [data-plan-note="research"]');
     noteBox.value = "  Three sources  ";
     noteBox.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1220,9 +1228,18 @@ window.runWhsChecks = async function runWhsChecks() {
     check(saveState === "saved" && sent[0].op === "forceUpdate" && sentRecord.recordType === "WHSWebProfile" && sentRecord.recordName === await profileRecordName(profile.key) && Object.keys(sentRecord.fields).join() === "studySeal" && sentSeal.indexOf("whs5.") === 0 && !sentSeal.includes("Band"), "the edits go to the student's own profile, locked, in the one field for them");
     check(sentEdits.v === 1 && sentEdits.at > 0 && sentEdits.credits.stem === 5.5 && sentEdits.capstone.done.proposal === true && sentEdits.capstone.notes.research === "Three sources" && sentEdits.locker.number === "300" && sentEdits.agenda.add[0].title === "Band concert" && !/combo/i.test(JSON.stringify(sentEdits)), "what was sent opens with the web code and holds just the changes");
     check((await openSeal(profile.key, sentSeal, sentRecord.recordName, "studySeal")) === "" && (await openSeal("ABCDE23456", sentSeal, sentRecord.recordName, "planEdits")) === "", "it can't be read as anything else, or with another code");
-    check(window._planDirty === false && document.getElementById("planStatus").textContent === t().planSaved, "and the page says it was saved");
+    check(window._planDirty === false && document.getElementById("planStatus").textContent === t().planSaved, "and a notice says it was saved");
+    check(!document.getElementById("planStatus").classList.contains("hidden") && getComputedStyle(document.getElementById("planStatus")).position === "fixed" && document.getElementById("planUndoBtn").classList.contains("hidden"), "the notice stays on screen wherever the page is scrolled");
     document.querySelector('#view-myagenda [data-plan-act="agendaRemove"][data-id="' + addedEvent.id + '"]').click();
     check(!planState().agenda.some((row) => row.title === "Band concert") && window._planPatch.agenda.add.length === 0 && window._planPatch.agenda.remove.includes(addedEvent.id), "a date can be removed again");
+    check(!document.getElementById("planUndoBtn").classList.contains("hidden") && document.getElementById("planUndoBtn").textContent === t().planUndo, "removing something offers Undo");
+    document.getElementById("planUndoBtn").click();
+    check(planState().agenda.some((row) => row.id === addedEvent.id && row.title === "Band concert") && !window._planPatch.agenda.remove.includes(addedEvent.id) && document.getElementById("planUndoBtn").classList.contains("hidden"), "Undo puts it back");
+    document.querySelector('#view-myagenda [data-plan-act="agendaRemove"][data-id="' + addedEvent.id + '"]').click();
+    show("more");
+    check(document.getElementById("planStatus").classList.contains("hidden") && view === "more", "the notice doesn't follow to other screens");
+    show("myagenda");
+    dropPlanUndo();
     adoptPlanPatch('{"credits":{"stem":1}}');
     check(planState().credits.find((row) => row.id === "stem").earned === 5.5, "edits still waiting in this browser aren't replaced by older ones from the server");
     failSend = true;
@@ -1247,13 +1264,15 @@ window.runWhsChecks = async function runWhsChecks() {
     const fresh = planState();
     check(planEditable() && !planNeedsApple() && fresh.credits.length === 7 && fresh.creditsRequired === 26 && planCreditsEarned(fresh) === 0 && fresh.classOf2029 === true && fresh.capstone.steps.length === 8 && fresh.nextYearGrade === 11, "a website-only student starts with the school's credit areas and capstone steps");
     renderMore();
-    check(PLAN_VIEWS.every((id) => !!document.querySelector('#view-more [data-go="' + id + '"]')), "and has the planning pages too");
+    renderHome();
+    show("planning");
+    check(!!document.querySelector('#view-more [data-go="planning"]') && !!document.querySelector('#view-home [data-go="planning"]') && PLAN_VIEWS.every((id) => !!document.querySelector('#view-planning [data-go="' + id + '"]')), "and has the planning pages too");
     show("credits");
     document.querySelector('#view-credits [data-plan-act="credit"][data-id="peHealth"][data-step="0.5"]').click();
     document.querySelector('#view-credits [data-plan-act="credit"][data-id="peHealth"][data-step="0.5"]').click();
     check(profile.plan.credits.find((row) => row.id === "peHealth").earned === 1 && document.querySelector('#view-credits [data-plan-act="credit"][data-id="stem"][data-step="-0.5"]').disabled && document.getElementById("view-credits").textContent.includes(t().planStaysHere) && !document.querySelector('#view-credits [data-plan-act="apple"]'), "their credits are kept with their profile in this browser");
     window._courseCatalog = [
-      { id: "m1", code: "301", title: "Algebra II", credits: 1, level: "H", halfYear: false, department: "math", grades: [10, 11] },
+      { id: "m1", code: "301", title: "Algebra II", credits: 1, level: "H", halfYear: false, department: "math", grades: [10, 11], prerequisite: "Geometry" },
       { id: "m9", code: "399", title: "Senior Math", credits: 1, level: "CP", halfYear: false, department: "math", grades: [12] },
       { id: "a1", code: "712", title: "Ceramics", credits: 0.5, level: "CP", halfYear: true, department: "art", grades: [9, 10, 11, 12] }
     ];
@@ -1261,6 +1280,7 @@ window.runWhsChecks = async function runWhsChecks() {
     show("nextyear");
     const courseBoxes = () => Array.from(document.querySelectorAll("#planCourseList [data-plan-course]"));
     check(courseBoxes().map((box) => box.getAttribute("data-plan-course")).join() === "m1,a1" && document.querySelectorAll("#planCourseList details").length === 2, "the course picker lists next year's courses for the student's grade, by department");
+    check(document.getElementById("planCourseList").textContent.includes("Prerequisite: Geometry") && (document.getElementById("planCourseList").textContent.match(/Prerequisite/g) || []).length === 1, "a course shows its prerequisite when it has one");
     const ceramics = courseBoxes()[1];
     ceramics.checked = true;
     ceramics.dispatchEvent(new Event("change", { bubbles: true }));
@@ -1270,6 +1290,9 @@ window.runWhsChecks = async function runWhsChecks() {
     check(courseBoxes().length === 1 && document.querySelector("#planCourseList details").open, "the course list can be searched");
     document.querySelector('#planNextYearTop [data-plan-act="courseRemove"][data-id="a1"]').click();
     check(profile.plan.nextYear.length === 0, "and a course can be removed from the draft");
+    document.getElementById("planUndoBtn").click();
+    check(profile.plan.nextYear.length === 1 && profile.plan.nextYear[0].id === "a1", "with Undo for a website-only student too");
+    dropPlanUndo();
     show("myagenda");
     document.getElementById("planAgendaTitle").value = "Dentist";
     document.getElementById("planAgendaDay").value = "2026-12-22";
@@ -1296,10 +1319,13 @@ window.runWhsChecks = async function runWhsChecks() {
     applyGuestStudy();
     check(resourcesFor(classById("mc")).map((item) => item.kind).join() === "mathSets" && !resourcesFor(classById("sg")).some((item) => item.kind === "spanishLists"), "a math class offers math practice, and a class with no word lists offers none");
     openResource("mc", "mathStudyGames");
+    check(document.title === "Math practice · WHS", "a study screen is titled with what is being studied");
     check(view === "study" && document.querySelectorAll('#view-study [data-action="openReadySet"]').length === 4 && document.getElementById("view-study").textContent.includes("One-step equations"), "math practice lists the app's four sets");
     document.querySelector('#view-study [data-action="openReadySet"][data-set="mathPercents"]').click();
     check(window._studyMode.type === "learn" && window._ql.sets === "math" && window._ql.deck.length === 12 && window._ql.options.includes(window._ql.deck[0].answer) && window._ql.options.length === 4, "a math set plays in the same quiz as the Spanish sets");
+    check(document.title === "Percents · WHS", "and a practice set with its own name");
     document.querySelector('#view-study [data-action="qlClose"]').click();
+    check(document.title === "Math practice · WHS", "closing a set brings the earlier title back");
     check(window._studyMode.type === "readySets" && window._studyMode.sets === "math" && document.querySelectorAll('#view-study [data-action="openReadySet"]').length === 4, "closing it goes back to the math sets, not the Spanish ones");
     window._classID = "sg";
     window._studyPairs = [{ front: "pan", back: "bread" }, { front: "agua", back: "water" }, { front: "leche", back: "milk" }];
@@ -1309,7 +1335,10 @@ window.runWhsChecks = async function runWhsChecks() {
     renderStudy();
     const quizButtons = () => Array.from(document.querySelectorAll("#view-study .quiz-choice"));
     const rightPick = () => window._quiz.choices[window._quiz.index].indexOf(window._quiz.order[window._quiz.index].back);
+    const quizFill = () => document.querySelector("#view-study .plan-bar span").style.width;
+    check(parseFloat(quizFill()) === 0, "a quiz starts with an empty progress bar");
     quizButtons()[(rightPick() + 1) % quizButtons().length].click();
+    check(quizFill() === "33.3%", "which fills as questions are answered");
     check(window._quiz.index === 0 && window._quiz.correct === 0 && document.querySelectorAll("#view-study .quiz-choice.ok").length === 1 && document.querySelectorAll("#view-study .quiz-choice.bad").length === 1 && quizButtons().every((button) => button.disabled) && document.getElementById("quizNote").textContent === t().quizWrong, "a wrong quiz answer shows which one was right before moving on");
     document.querySelector('#view-study [data-action="quizNext"]').click();
     check(window._quiz.index === 1 && !quizButtons().some((button) => button.disabled) && !document.querySelector('#view-study [data-action="quizNext"]'), "Next brings the following question");
@@ -1336,6 +1365,29 @@ window.runWhsChecks = async function runWhsChecks() {
     check(!!listButton && listButton.textContent.includes("Food"), "the Spanish word lists are shown");
     listButton.click();
     check(window._studyMode.type === "cards" && window._studyPairs.length === 2 && document.getElementById("view-study").textContent.includes("pan"), "and open as flashcards");
+    check(document.title === "Food · WHS", "titled with the list's name");
+    const pressKey = (key, target) => (target || document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    pressKey("ArrowRight");
+    check(window._cardIndex === 1, "the right arrow goes to the next card");
+    pressKey("ArrowUp");
+    check(window._cardFlip === true && document.getElementById("view-study").textContent.includes("water"), "up flips it");
+    pressKey("ArrowLeft");
+    check(window._cardIndex === 0 && window._cardFlip === false, "and left goes back");
+    const swipe = (fromX, toX) => {
+      const card = document.querySelector("#view-study .flash");
+      const touch = (x) => new Touch({ identifier: 1, target: card, clientX: x, clientY: 200 });
+      card.dispatchEvent(new TouchEvent("touchstart", { touches: [touch(fromX)], changedTouches: [touch(fromX)], bubbles: true }));
+      card.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: [touch(toX)], bubbles: true, cancelable: true }));
+    };
+    if (typeof Touch === "function" && typeof TouchEvent === "function") {
+      swipe(300, 120);
+      check(window._cardIndex === 1, "swiping left goes to the next card");
+      swipe(200, 215);
+      check(window._cardIndex === 1, "and a small movement does nothing");
+    }
+    window._studyMode = { type: "lists", kind: "spanish" };
+    pressKey("ArrowRight");
+    check(window._cardIndex === 1, "the arrow keys only act on flashcards");
     restore();
     window._study = null;
     window._quiz = null;

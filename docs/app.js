@@ -342,6 +342,7 @@ document.body.addEventListener("click", (event) => {
     if (name === "finishPassWipe") finishPassWipe();
     if (name === "finishIssuePass") finishIssuePass();
     if (name === "openClass") {
+      window._studyTitle = "";
       window._classID = action.dataset.classId || "";
       show("class");
     }
@@ -354,6 +355,8 @@ document.body.addEventListener("click", (event) => {
     if (name === "openReadySet") startLearnQuiz(action.dataset.set || "");
     if (name === "qlClose") {
       window._studyMode = { type: "readySets", sets: (window._ql && window._ql.sets) || "spanish" };
+      window._studyTitle = window._studyHome || "";
+      applyChrome();
       renderStudy();
     }
     if (name === "qlPick") {
@@ -385,6 +388,7 @@ document.body.addEventListener("click", (event) => {
       window._cardFlip = false;
       window._quiz = null;
       window._studyMode = action.dataset.kind === "englishQuiz" ? { type: "quiz" } : { type: "cards" };
+      window._studyTitle = ((action.querySelector(".t") || {}).textContent || "").trim();
       if (window._studyMode.type === "quiz") startQuiz(window._studyPairs.filter((pair) => pair.back));
       show("study");
       renderStudy();
@@ -693,3 +697,36 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   syncStaffRoleFromCloud().catch(() => {});
 }, 30000);
+
+// Flashcards: arrow keys move between cards and flip them; a sideways swipe moves between cards.
+function studyCardsShowing() {
+  return view === "study" && window._studyMode && window._studyMode.type === "cards" && sheet.classList.contains("hidden");
+}
+function pressStudyButton(action) {
+  const button = document.querySelector('#view-study [data-action="' + action + '"]');
+  if (button) button.click();
+}
+document.addEventListener("keydown", (event) => {
+  if (!studyCardsShowing() || event.metaKey || event.ctrlKey || event.altKey) return;
+  const tag = String((event.target && event.target.tagName) || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  const action = { ArrowRight: "nextCard", ArrowLeft: "prevCard", ArrowUp: "flipCard", ArrowDown: "flipCard" }[event.key];
+  if (!action) return;
+  event.preventDefault();
+  pressStudyButton(action);
+});
+let cardTouch = null;
+document.addEventListener("touchstart", (event) => {
+  cardTouch = studyCardsShowing() && event.touches.length === 1 && event.target.closest(".flash")
+    ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+}, { passive: true });
+document.addEventListener("touchend", (event) => {
+  const start = cardTouch;
+  cardTouch = null;
+  if (!start || !studyCardsShowing() || !event.changedTouches.length) return;
+  const dx = event.changedTouches[0].clientX - start.x, dy = event.changedTouches[0].clientY - start.y;
+  if (Math.abs(dx) < 48 || Math.abs(dy) > Math.abs(dx) * 0.6) return;
+  // The finger lifting would otherwise also count as a tap that flips the card.
+  event.preventDefault();
+  pressStudyButton(dx < 0 ? "nextCard" : "prevCard");
+});

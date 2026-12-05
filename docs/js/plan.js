@@ -16,6 +16,7 @@ const PLAN_CREDIT_AREAS = [["humanities", 9], ["stem", 9], ["peHealth", 2], ["wo
 const PLAN_CREDITS_REQUIRED = 26;
 const PLAN_CAPSTONE_STEPS = ["topic", "mentor", "proposal", "research", "product", "checkin", "presentation", "reflection"];
 const PLAN_VIEWS = ["credits", "capstone", "nextyear", "locker", "myagenda"];
+const PLAN_HUB = "planning";
 const PLAN_EDITS_FIELD = "planEdits";
 const PLAN_DEPARTMENTS = ["english", "math", "science", "socialStudies", "worldLanguage", "cte", "art", "music", "peHealth", "mll", "unified", "additional"];
 const PLAN_LEVEL_KEYS = { CP: "levelCP", H: "levelHonors", AP: "levelAP", ECE: "levelECE" };
@@ -202,17 +203,49 @@ function forgetPlanEdits() {
   window._planPatch = null;
   window._planDirty = false;
   window._planStatus = "";
+  window._planNotesOpen = {};
+  dropPlanUndo();
+  clearTimeout(window._planStatusTimer);
+  paintPlanNotice();
 }
 
 // ---- Changing it ----
+// One notice, fixed above the tab bar so it is seen wherever the page is scrolled: whether a change
+// was saved, and for a few seconds after removing something, a way to put it back.
 function setPlanStatus(state) {
   window._planStatus = state || "";
-  const node = document.getElementById("planStatus");
-  if (node) node.textContent = planStatusText();
+  paintPlanNotice();
+  clearTimeout(window._planStatusTimer);
+  if (window._planStatus === "saved") {
+    window._planStatusTimer = setTimeout(() => { if (window._planStatus === "saved") setPlanStatus(""); }, 5000);
+  }
 }
 function planStatusText() {
   const c = t();
   return { saving: c.planSaving, saved: c.planSaved, failed: c.planSaveFailed, apple: c.planSaveApple, appleFailed: c.planAppleFailed }[window._planStatus] || "";
+}
+function paintPlanNotice() {
+  const node = document.getElementById("planStatus");
+  if (!node) return;
+  const undo = window._planUndo;
+  const text = planStatusText() || (undo ? t().planRemoved : "");
+  const onPlan = PLAN_VIEWS.includes(view);
+  document.getElementById("planStatusText").textContent = onPlan ? text : "";
+  const button = document.getElementById("planUndoBtn");
+  button.textContent = onPlan && undo ? t().planUndo : "";
+  button.classList.toggle("hidden", !(onPlan && undo));
+  node.classList.toggle("hidden", !(onPlan && (text || undo)));
+}
+// Remembers how to put back what was just removed, for a few seconds.
+function offerPlanUndo(patch) {
+  clearTimeout(window._planUndoTimer);
+  window._planUndo = patch;
+  window._planUndoTimer = setTimeout(() => { window._planUndo = null; paintPlanNotice(); }, 8000);
+  paintPlanNotice();
+}
+function dropPlanUndo() {
+  clearTimeout(window._planUndoTimer);
+  window._planUndo = null;
 }
 function planEdit(patch, soft) {
   const clean = parsePlanPatch(patch);
@@ -313,16 +346,34 @@ function planCardLine(id) {
   const next = planAgendaSplit(plan).upcoming[0];
   return next ? `${next.title} · ${schoolDateLine(planDayDate(next.day))}` : c.agendaNothingAhead;
 }
+function planHubLine() {
+  const plan = planState();
+  if (!plan) return t().planFromApp;
+  const next = planAgendaSplit(plan).upcoming[0];
+  return [planCardLine("credits"), next ? next.title + " · " + planDayDate(next.day).toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "long", day: "numeric" }) : ""].filter(Boolean).join(" · ");
+}
+// The way in from More: one card that opens the planning screen.
 function planSection() {
   if (!canSeePlan()) return "";
   const c = t();
+  return `<p class="section">${c.morePlanning}</p>
+    <button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><div><div class="t">${c.morePlanning}</div><div class="s note" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
+}
+// The way in from Home.
+function planHomeTile() {
+  if (!canSeePlan()) return "";
+  return `<button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><div><div class="t">${t().morePlanning}</div><div class="s" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
+}
+function planHubPage() {
+  const c = t();
   const titles = { credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda };
-  return `<p class="section">${c.morePlanning}</p>` + PLAN_VIEWS.map((id) =>
-    `<button class="card action wide" type="button" data-go="${id}"><div class="row-item"><div><div class="t">${titles[id]}</div><div class="s note" data-plan-line="${id}">${escapeHtml(planCardLine(id))}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`).join("");
+  return `${backBar("home")}<div class="dash">` + PLAN_VIEWS.map((id) =>
+    `<button class="card action wide" type="button" data-go="${id}"><div class="row-item"><div><div class="t">${titles[id]}</div><div class="s note" data-plan-line="${id}">${escapeHtml(planCardLine(id))}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`).join("") + `</div>`;
 }
 function refreshPlanLines() {
   document.querySelectorAll("[data-plan-line]").forEach((node) => {
-    node.textContent = planCardLine(node.getAttribute("data-plan-line"));
+    const id = node.getAttribute("data-plan-line");
+    node.textContent = id === "hub" ? planHubLine() : planCardLine(id);
   });
 }
 
@@ -339,11 +390,11 @@ function planAppleCard() {
   return `<div class="card wide"><div class="t">${c.planAppleTitle}</div><p class="muted" style="margin:6px 0 12px;">${c.planAppleBody}</p><button type="button" class="primary" data-plan-act="apple" data-fk="apple">${c.appleStepTitle}</button></div>`;
 }
 function planPage(body, footer) {
-  return `${backBar("more")}<div class="dash">${body}${planAppleCard()}<p class="muted plan-foot">${footer ? footer + " " : ""}${planFootNote()}</p><p class="muted plan-foot" id="planStatus" role="status" aria-live="polite">${escapeHtml(planStatusText())}</p></div>`;
+  return `${backBar(PLAN_HUB)}<div class="dash">${body}${planAppleCard()}<p class="muted plan-foot">${footer ? footer + " " : ""}${planFootNote()}</p></div>`;
 }
 function planWaiting() {
   const c = t();
-  return `${backBar("more")}<div class="dash">${emptyNote(c.planNotHereTitle, c.planNotHere)}</div>`;
+  return `${backBar(PLAN_HUB)}<div class="dash">${emptyNote(c.planNotHereTitle, c.planNotHere)}</div>`;
 }
 
 // ---- Pages ----
@@ -380,8 +431,11 @@ function capstonePage(plan) {
     const mark = edit
       ? `<button type="button" class="plan-check" data-plan-act="step" data-id="${escapeHtml(step)}" data-fk="step-${escapeHtml(step)}" aria-pressed="${done}" aria-label="${escapeHtml(title)}">${done ? "✓" : ""}</button>`
       : `<span class="plan-check" aria-hidden="true">${done ? "✓" : ""}</span>`;
-    const noteBox = edit
-      ? `<textarea class="plan-note-box" rows="2" maxlength="${PLAN_LIMITS.note}" data-plan-note="${escapeHtml(step)}" placeholder="${escapeHtml(c.capstoneNotePlaceholder)}" aria-label="${escapeHtml(c.capstoneNoteFor(title))}">${escapeHtml(note)}</textarea>`
+    const noteOpen = !!note || !!(window._planNotesOpen && window._planNotesOpen[step]);
+    const noteBox = edit && !noteOpen
+      ? `<button type="button" class="ghost plan-small plan-note-add" data-plan-act="noteOpen" data-id="${escapeHtml(step)}" data-fk="note-${escapeHtml(step)}" aria-label="${escapeHtml(c.capstoneNoteFor(title))}">${c.capstoneAddNote}</button>`
+      : edit
+      ? `<textarea class="plan-note-box" rows="2" maxlength="${PLAN_LIMITS.note}" data-plan-note="${escapeHtml(step)}" data-fk="note-${escapeHtml(step)}" placeholder="${escapeHtml(c.capstoneNotePlaceholder)}" aria-label="${escapeHtml(c.capstoneNoteFor(title))}">${escapeHtml(note)}</textarea>`
       : (note ? `<div class="plan-note">${escapeHtml(note)}</div>` : "");
     return `<div class="date-row plan-step${done ? " done" : ""}">
         ${mark}
@@ -464,6 +518,12 @@ function agendaPage(plan) {
 }
 
 function renderPlan() {
+  paintPlanNotice();
+  if (view === PLAN_HUB) {
+    const hub = document.getElementById("view-" + PLAN_HUB);
+    if (hub) hub.innerHTML = planHubPage();
+    return;
+  }
   if (!PLAN_VIEWS.includes(view)) return;
   const node = document.getElementById("view-" + view);
   if (!node) return;
@@ -490,7 +550,8 @@ async function loadCourseCatalog() {
       const response = await fetch("./program-of-studies.json");
       const rows = await response.json();
       window._courseCatalog = (Array.isArray(rows) ? rows : []).filter((row) => planIsObject(row) && row.id && row.title).map((row) => Object.assign(planCourseRow(row), {
-        department: planText(row.department, PLAN_LIMITS.id), grades: Array.isArray(row.grades) ? row.grades.map(Number) : []
+        department: planText(row.department, PLAN_LIMITS.id), grades: Array.isArray(row.grades) ? row.grades.map(Number) : [],
+        prerequisite: planText(row.prerequisite, 300)
       }));
     } catch (_) {
       window._courseCatalog = null;
@@ -518,7 +579,7 @@ function paintCoursePicker() {
   node.innerHTML = groups.length ? groups.map(([dept, courses]) => `<details class="plan-dept" data-dept="${dept}"${query || open.has(dept) ? " open" : ""}>
       <summary>${escapeHtml((c.planDepartments && c.planDepartments[dept]) || dept)} <span class="s">${courses.length}</span></summary>
       ${courses.map((course) => `<label class="plan-course"><input type="checkbox" data-plan-course="${escapeHtml(course.id)}"${chosen.has(course.id) ? " checked" : ""}>
-        <span><span class="t">${escapeHtml(course.title)}</span><span class="s">${escapeHtml(["#" + course.code, planLevel(course.level), c.creditAmount(planCredits(course.credits), course.halfYear)].join(" · "))}</span></span></label>`).join("")}
+        <span><span class="t">${escapeHtml(course.title)}</span><span class="s">${escapeHtml(["#" + course.code, planLevel(course.level), c.creditAmount(planCredits(course.credits), course.halfYear)].join(" · "))}</span>${course.prerequisite ? `<span class="s">${escapeHtml(c.coursePrerequisite(course.prerequisite))}</span>` : ""}</span></label>`).join("")}
     </details>`).join("") : `<p class="muted" style="margin:12px 0 0;">${c.nextYearNoMatch}</p>`;
 }
 function setCourseChosen(id, chosen) {
@@ -542,14 +603,30 @@ function planClick(target) {
   const id = target.getAttribute("data-id") || "";
   const plan = planState();
   if (act === "apple") { planAppleAction(); return; }
+  if (act === "undo") {
+    const back = window._planUndo;
+    dropPlanUndo();
+    if (back) planEdit(back);
+    paintPlanNotice();
+    return;
+  }
   if (!plan) return;
+  if (act === "noteOpen") {
+    window._planNotesOpen = Object.assign({}, window._planNotesOpen, { [id]: true });
+    renderPlan();
+    return;
+  }
+  dropPlanUndo();
   if (act === "credit") {
     const row = plan.credits.find((item) => item.id === id);
     if (row) planEdit({ credits: { [id]: Math.min(Math.max(row.earned + Number(target.getAttribute("data-step")), 0), 12) } });
   }
   if (act === "step") planEdit({ capstone: { done: { [id]: !plan.capstone.done.includes(id) }, notes: {} } });
-  if (act === "courseRemove") planEdit({ nextYear: plan.nextYear.filter((row) => row.id !== id) });
-  if (act === "agendaRemove") planEdit({ agenda: { add: [], remove: [id] } });
+  if (act === "courseRemove" && planEdit({ nextYear: plan.nextYear.filter((row) => row.id !== id) })) offerPlanUndo({ nextYear: plan.nextYear });
+  if (act === "agendaRemove") {
+    const row = plan.agenda.find((item) => item.id === id);
+    if (planEdit({ agenda: { add: [], remove: [id] } }) && row) offerPlanUndo({ agenda: { add: [row], remove: [] } });
+  }
   if (act === "agendaAdd") {
     const title = planText((document.getElementById("planAgendaTitle") || {}).value, PLAN_LIMITS.line);
     const day = (document.getElementById("planAgendaDay") || {}).value || "";

@@ -938,8 +938,8 @@ function applyChrome() {
   // Home greets the person; every other screen is titled with its own name, as in the app.
   const screenTitles = {
     news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
-    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, gpa: c.gpaEstimator, credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda, mypasses: c.passesTile,
-    swipe: c.swipe, classes: c.classes, class: c.classes, study: c.classes
+    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, gpa: c.gpaEstimator, credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda, planning: c.morePlanning, mypasses: c.passesTile,
+    swipe: c.swipe, classes: c.classes, class: c.classes, study: window._studyTitle || c.classes
   };
   const screenTitle = (signedIn() && screenTitles[view]) || "";
   hello.textContent = screenTitle || greeting(name);
@@ -1012,7 +1012,7 @@ function applyChrome() {
     class: "classes", study: "classes", gpa: "classes",
     news: "home", lunch: "home", swipe: "home", mypasses: "home",
     passes: "more", issuepass: "more", register: "more", audit: "more", dates: "more",
-    credits: "more", capstone: "more", nextyear: "more", locker: "more", myagenda: "more"
+    planning: "home", credits: "home", capstone: "home", nextyear: "home", locker: "home", myagenda: "home"
   };
   const tabOn = (id) => (tabHome[view] || view) === id;
   tabs.innerHTML = `<button type="button" class="web-mark" data-go="home"><img src="./app-icon-192.png" alt=""><span>WHS WebView</span></button>` + tabItems.map(([id, ico, label]) => `<button type="button" data-view="${id}" class="${tabOn(id) ? "on" : ""}"${tabOn(id) ? ' aria-current="page"' : ""}><span class="ico">${ico}</span>${label}</button>`).join("");
@@ -1022,7 +1022,7 @@ function show(id) {
   view = id;
   if (id !== "study") document.body.classList.remove("ql-open");
   closeSheet();
-  ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "dates", "gpa", "credits", "capstone", "nextyear", "locker", "myagenda", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
+  ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "dates", "gpa", "planning", "credits", "capstone", "nextyear", "locker", "myagenda", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
     const node = document.getElementById("view-" + name);
     if (node) node.classList.toggle("hidden", name !== id);
   });
@@ -1113,7 +1113,8 @@ function show(id) {
     renderRegister();
   }
   if (id === "dates") renderDates();
-  if (PLAN_VIEWS.includes(id)) {
+  paintPlanNotice();
+  if (PLAN_VIEWS.includes(id) || id === PLAN_HUB) {
     if (!canSeePlan()) {
       show("home");
       return;
