@@ -84,12 +84,26 @@ window.runWhsChecks = async function runWhsChecks() {
     // Staff copies: school key works, wrong or missing key and old formats don't.
     const key = await crypto.subtle.importKey("raw", crypto.getRandomValues(new Uint8Array(32)), "AES-GCM", false, ["encrypt", "decrypt"]);
     window._staffKeyPromise = Promise.resolve(key);
-    const sealedBody = await sealStaffBody('{"studentName":"T"}');
-    check(sealedBody.indexOf("whs3.") === 0 && (await openStaffBody(sealedBody)) === '{"studentName":"T"}', "school key seals and opens staff copies");
-    check((await openStaffBody("whs2.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")) === "", "old fixed-key copies stay closed");
+    const bodyPlace = "body.6F9619FF-8B86-D011-B42D-00C04FC964FF";
+    const sealedBody = await sealStaffBody('{"studentName":"T"}', bodyPlace, "passIDs");
+    check(sealedBody.indexOf("whs6.") === 0 && isStaffSealed(sealedBody) && (await openStaffBody(sealedBody, bodyPlace, "passIDs")) === '{"studentName":"T"}', "school key seals and opens staff copies");
+    check((await openStaffBody(sealedBody, bodyPlace.toLowerCase(), "passIDs")) === '{"studentName":"T"}', "staff record names are matched without regard to case");
+    check((await openStaffBody(sealedBody, "body.00000000-0000-0000-0000-000000000000", "passIDs")) === "" && (await openStaffBody(sealedBody, ADDR_BLOCKS_NAME, "dates")) === "" && (await openStaffBody(sealedBody, "", "")) === "", "a staff copy moved to another record doesn't open");
+    check((await sealStaffBody("secret", "", "passIDs")) === "" && (await sealStaffBody("secret", bodyPlace, "")) === "", "staff copies are never locked without a place");
+    check((await openStaffBody("whs2.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", bodyPlace, "passIDs")) === "", "old fixed-key copies stay closed");
+    // The next values were locked by the app's code with a fixed test key (bytes 0 to 31).
+    // A copy that doesn't open makes the page fetch the key again, so the test key is put back each time.
+    const fixedStaffKey = await crypto.subtle.importKey("raw", Uint8Array.from({ length: 32 }, (_, i) => i), "AES-GCM", false, ["encrypt", "decrypt"]);
+    window._staffKeyPromise = Promise.resolve(fixedStaffKey);
+    check((await openStaffBody("whs6.aUHpZeu2MnTgPA6eJIx5Hiq8HfByBAVLsAaSV2Vcd8e/Fd2uJ3pm+U9TbNvM8y69z9g=", bodyPlace, "passIDs")) === '{"studentName":"Test"}', "the website opens a staff copy the app locked for this record");
+    check((await openStaffBody("whs6.aUHpZeu2MnTgPA6eJIx5Hiq8HfByBAVLsAaSV2Vcd8e/Fd2uJ3pm+U9TbNvM8y69z9g=", ADDR_SCHOOL_KEY_NAME, "dates")) === "", "the app's staff copy doesn't open elsewhere");
+    window._staffKeyPromise = Promise.resolve(fixedStaffKey);
+    check((await openStaffBody("whs3.d1g4+g+6EAaapAwWjSwEBClzk3ien1VcgzkED0hu8BLRsO4QpOyqnnFMWN2abNetK3I=", bodyPlace, "passIDs")) === '{"studentName":"Test"}', "a staff copy in the earlier format still opens");
+    // Kept on the page so the value can be copied into the app's logic tests (a website-made fixture).
+    window._whsStaffFixture = await sealStaffBody('{"studentName":"Test"}', bodyPlace, "passIDs");
     window._staffKeyPromise = null;
     stub("ckWebAuthToken", () => "");
-    check((await sealStaffBody("secret")) === "", "nothing is saved without the school key");
+    check((await sealStaffBody("secret", bodyPlace, "passIDs")) === "", "nothing is saved without the school key");
     restore();
 
     // Revoke markers go out in batches.
@@ -131,12 +145,28 @@ window.runWhsChecks = async function runWhsChecks() {
     check(sawSignal, "CloudKit calls are sent with a time limit");
     const derivedNames = [await profileRecordName("ABCDE23456"), await webPassLinkName("ABCDE23456")].concat(await studentInboxNames("ABCDE23456"));
     check(derivedNames.length === 162 && derivedNames.every((n) => !n.toUpperCase().includes("ABCDE23456")), "record names never contain the code");
-    check(await openSeal("ABCDE23456", "whs1.C6t8uM5f3OYCmyozqyq6wi3pGxGATVjaoZi8K1GdfoL8wLmPdqmvDuvM92YQ2R2OxoseOGI/") === "Grade 10 · Señor García", "the website opens text the app locked");
-    check(await sealText("SHORT", "Grade 10") === "" && await sealText("ABCDE23456", "") === "", "text is never stored in the clear when it can't be locked");
-    const lockedNames = await sealProfileNames("ABCDE23456", "Jordan S", "Jordan");
-    const namesBack = await profileNames({ fields: { nameSeal: { value: lockedNames } } }, "ABCDE23456");
-    check(lockedNames.indexOf("whs1.") === 0 && !lockedNames.includes("Jordan") && namesBack.firstName === "Jordan" && namesBack.displayName === "Jordan S", "student names on the school site are locked with the code");
-    check((await profileNames({ fields: { nameSeal: { value: lockedNames } } }, "ZZZZZ99999")).firstName === "", "the wrong code can't read the name");
+    const sealPlaceName = await profileRecordName("ABCDE23456");
+    const oldSeal = "whs1.C6t8uM5f3OYCmyozqyq6wi3pGxGATVjaoZi8K1GdfoL8wLmPdqmvDuvM92YQ2R2OxoseOGI/";
+    const appSeal = "whs5.efuCcW0JpxyIwRExaGCtZ/52hIb4tv6bYsBIPOiThwbQ6EKq5xwopsr+aQ1HWYccrht4zZMV";
+    check(await openSeal("ABCDE23456", oldSeal, sealPlaceName, "gradeSeal") === "Grade 10 · Señor García", "text the app locked in the earlier format still opens");
+    check(await openSeal("ABCDE23456", appSeal, sealPlaceName, "gradeSeal") === "Grade 10 · Señor García" && await openSeal("abcde-23456", appSeal, sealPlaceName.toUpperCase(), "gradeSeal") === "Grade 10 · Señor García", "the website opens text the app locked for this field");
+    check(await openSeal("ABCDE23456", appSeal, sealPlaceName, "nameSeal") === "" && await openSeal("ABCDE23456", appSeal, "profile.v2." + "0".repeat(32), "gradeSeal") === "" && await openSeal("ABCDE23456", appSeal) === "", "locked text moved to another field or record doesn't open");
+    check(await openSeal("ZZZZZ99999", appSeal, sealPlaceName, "gradeSeal") === "" && await openSeal("ABCDE23456", "Grade 10", sealPlaceName, "gradeSeal") === "Grade 10", "the wrong code opens nothing, and text that was never locked passes through");
+    check(await sealText("SHORT", "Grade 10", sealPlaceName, "gradeSeal") === "" && await sealText("ABCDE23456", "", sealPlaceName, "gradeSeal") === "", "text is never stored in the clear when it can't be locked");
+    check(await sealText("ABCDE23456", "Grade 10") === "" && await sealText("ABCDE23456", "Grade 10", sealPlaceName, "") === "", "text is never locked without a place");
+    window._whsSealFixture = await sealText("ABCDE23456", "Grade 10 · Señor García", sealPlaceName, "gradeSeal");
+    check(window._whsSealFixture.indexOf("whs5.") === 0 && isSealed(window._whsSealFixture) && isSealed(oldSeal) && !isSealed("whs0.") && await openSeal("ABCDE23456", window._whsSealFixture, sealPlaceName, "gradeSeal") === "Grade 10 · Señor García", "the website locks text in the tied format");
+    const appFile = base64ToBytes("d2hzNTrFs+1QGz3vDm8aDJjwB7q7i983ezdYdnSen92gzrVtI1bvqqHEnv8=");
+    const fileBack = await decryptSealedBytes("ABCDE23456", appFile, sealPlaceName, "photoFile");
+    check(!!fileBack && new TextDecoder().decode(fileBack) === "photo bytes" && await decryptSealedBytes("ABCDE23456", appFile, sealPlaceName, "swipeFile") === null, "a file the app sealed opens only as the field it was sealed for");
+    const oldFile = base64ToBytes(oldSeal.slice(5));
+    const oldFileBack = await decryptSealedBytes("ABCDE23456", oldFile, sealPlaceName, "photoFile");
+    check(!!oldFileBack && new TextDecoder().decode(oldFileBack) === "Grade 10 · Señor García", "a file sealed in the earlier format still opens");
+    const lockedNames = await sealProfileNames("ABCDE23456", "Jordan S", "Jordan", sealPlaceName);
+    const namesBack = await profileNames({ recordName: sealPlaceName, fields: { nameSeal: { value: lockedNames } } }, "ABCDE23456");
+    check(lockedNames.indexOf("whs5.") === 0 && !lockedNames.includes("Jordan") && namesBack.firstName === "Jordan" && namesBack.displayName === "Jordan S", "student names on the school site are locked with the code");
+    check((await profileNames({ recordName: sealPlaceName, fields: { nameSeal: { value: lockedNames } } }, "ZZZZZ99999")).firstName === "", "the wrong code can't read the name");
+    check((await profileNames({ recordName: "profile.v2." + "0".repeat(32), fields: { nameSeal: { value: lockedNames } } }, "ABCDE23456")).firstName === "", "a name copied into another profile doesn't open");
 
     // Pass address (student ID). The values below were made by the app's code, so these also
     // prove the website and the app read each other's formats.
@@ -160,13 +190,26 @@ window.runWhsChecks = async function runWhsChecks() {
     check(addrReadWho(new TextEncoder().encode("00123456\nAna")) === null && addrReadWho(new TextEncoder().encode("0012 3456\nAna\n")) === null, "a sealed ID that isn't in the expected layout is refused");
     const addrTicket = { sealedKey: addr.sealedKey, signature: addr.signature };
     const addrPriv = addrFromBase64(addr.studentPriv), addrPub = addrFromBase64(addr.studentPub), addrSig = addrFromBase64(addr.schoolSigPub);
-    check(await addrOpenTicket(addrTicket, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === addr.passKey, "the website opens a pass ticket made by the app");
+    check(await addrOpenTicket(addrTicket, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === addr.passKey, "a pass ticket the app made before passes had 256-bit keys still opens");
+    // A ticket and pass text made by the app with a 256-bit pass key.
+    const newTicket = { sealedKey: "whs4.BKmvndvLrYQOub6bLhdXKROfrB0AykZa2PmIZSLHYN7kFE4vwVjQ0zmr0x2Ya3/lg8GcA2h3Q7U/u4FtX2WLESy1dXjo7ZW+d4aph9zFGP81ppxiuFiMX3V74J5Bjo38EsS4cq5wG9ZG7RnxWBfPGJArYf0L6SVddLQwFfk=", signature: "tV8LFzh+nzdvIVbd1pIWHeKqs0wIdPDNktrIx2yWs3/i1nGtiK4HBM5IDSdTAucvkB5Q8zHbrkEujM1j7DBp8A==" };
+    const newKey = await addrOpenTicket(newTicket, addr.passID, addr.tag, addrPriv, addrPub, addrSig);
+    check(newKey === "9A3C929F70660E0744E9BE493B26B135A3A64735019B2094CAEF26627EF24304" && isPassKey(newKey) && !isPassKey(addr.passKey), "the website opens a pass ticket made by the app");
+    const appPassText = "whs5.RL+f1ZUlO9ch1wzJlbHq8kzB/F0iywOBju+88a++obk1kAoiRMsJUQMmDQxJDy2NSUmb";
+    check(await openSeal(newKey, appPassText, addr.passID, "destination") === "Nurse · Señor García" && await openSeal(newKey, appPassText, addr.passID.toLowerCase(), "destination") === "Nurse · Señor García", "and the pass the app locked with that key");
+    check(await openSeal(newKey, appPassText, addr.passID, "studentName") === "" && await openSeal(newKey, appPassText, "00000000-0000-0000-0000-000000000000", "destination") === "" && await openSeal(newPassKey(), appPassText, addr.passID, "destination") === "", "pass text can't be moved to another field or pass, or opened with another pass's key");
+    check(await openSeal(newKey, oldSeal, addr.passID, "destination") === "" && await privateCodeTag(newKey) === "" && await profileRecordName(newKey) === "", "a 256-bit pass key never opens the earlier format and never names a record");
+    const madeText = await sealText(newKey, "Library", addr.passID, "destination");
+    check(madeText.indexOf("whs5.") === 0 && await openSeal(newKey, madeText, addr.passID, "destination") === "Library", "the website locks a pass with a 256-bit key");
+    forgetCodeKey(newKey);
     check(await addrOpenTicket(addrTicket, "00000000-0000-0000-0000-000000000000", addr.tag, addrPriv, addrPub, addrSig) === "", "a pass ticket can't be reused for another pass");
     const addrOther = await addrNewKeyPair(true);
     check(await addrOpenTicket(addrTicket, addr.passID, addr.tag, addrPriv, addrPub, addrOther.publicKey) === "", "a ticket not signed by the school is rejected");
-    const addrMade = addrSchool ? await addrMakeTicket(addr.passID, addr.tag, "ABCDE23456", addrPub, addrSchool) : null;
-    check(!!addrMade && !addrMade.sealedKey.includes("ABCDE23456") && await addrOpenTicket(addrMade, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === "ABCDE23456", "a ticket made on the website opens for the student and hides the key");
-    check(addrNewPassKey().length === 10 && addrNewPassKey() !== addrNewPassKey(), "every pass gets its own key");
+    const testPassKey = addrNewPassKey();
+    const addrMade = addrSchool ? await addrMakeTicket(addr.passID, addr.tag, testPassKey, addrPub, addrSchool) : null;
+    check(!!addrMade && !addrMade.sealedKey.includes(testPassKey) && await addrOpenTicket(addrMade, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === testPassKey, "a ticket made on the website opens for the student and hides the key");
+    check(addrSchool && await addrMakeTicket(addr.passID, addr.tag, "ABCDE23456", addrPub, addrSchool) === null, "a ticket is only made for a 256-bit key");
+    check(/^[0-9A-F]{64}$/.test(testPassKey) && isPassKey(testPassKey) && isSealKey(testPassKey) && !isUsableCode(testPassKey) && addrNewPassKey() !== addrNewPassKey() && passKeyFromBytes(passKeyBytes(testPassKey.toLowerCase())) === testPassKey, "every pass gets its own 256-bit key");
 
     // The website accepts exactly what the app accepts.
     check(addrFromBase64("QUJD").length === 3 && [" QUJD", "QUJD\n", "QUJ", "QU-D", "QUJD=", "Q=JD", ""].every((text) => addrFromBase64(text) === null), "base64 is read strictly, as in the app");
@@ -224,7 +267,7 @@ window.runWhsChecks = async function runWhsChecks() {
       stub("restLookupDetailed", async (names) => ({ records: names.filter((n) => cloud.has(n)).map((n) => cloud.get(n)), complete: true, failed: [] }));
       stub("addressSchoolRecord", async () => ({ recordType: PASS_TYPE, fields: { kind: { value: "addrkey" }, destination: { value: addr.schoolEncPub }, teacherName: { value: addr.schoolSigPub } } }));
       const profileName = await profileRecordName(code);
-      const freshProfile = async () => put({ recordType: "WHSWebProfile", recordName: profileName, fields: { nameSeal: { value: await sealProfileNames(code, "José Ñandú", "José") }, role: { value: "student" } } }, me);
+      const freshProfile = async () => put({ recordType: "WHSWebProfile", recordName: profileName, fields: { nameSeal: { value: await sealProfileNames(code, "José Ñandú", "José", profileName) }, role: { value: "student" } } }, me);
       await freshProfile();
       const access = async () => studentAddressAccess(cloud.get(profileName), code);
 
@@ -240,8 +283,8 @@ window.runWhsChecks = async function runWhsChecks() {
       check(![...cloud.values()].some((r) => JSON.stringify(r).includes(addr.id)), "the ID number itself is not stored anywhere in the clear");
       const madeWho = madeCard && addrSchool ? await addrOpenWho(madeCard.who, tag, addrSchool) : null;
       check(!!madeWho && madeWho.id === addr.id && madeWho.name === "José Ñandú", "staff can read the ID and name on a card made on the website");
-      const webTicket = addrSchool && madeCard ? await addrMakeTicket(addr.passID, tag, "ABCDE23456", madeCard.encryptionKey, addrSchool) : null;
-      check(!!webTicket && !!first && await addrOpenTicket(webTicket, addr.passID, tag, first.privateKey, first.publicKey, addrSig) === "ABCDE23456", "a pass sent to an ID registered on the website opens for that student");
+      const webTicket = addrSchool && madeCard ? await addrMakeTicket(addr.passID, tag, testPassKey, madeCard.encryptionKey, addrSchool) : null;
+      check(!!webTicket && !!first && await addrOpenTicket(webTicket, addr.passID, tag, first.privateKey, first.publicKey, addrSig) === testPassKey, "a pass sent to an ID registered on the website opens for that student");
       check(await webStudentIDState() === "registered", "the website shows that an ID number is saved");
 
       check(await registerWebStudentID(addr.id) === "registered" && (await access()).tag === tag && addrToBase64((await access()).publicKey) === madeCard.enc && cards().length === 1, "saving the same ID again keeps the tag and the key, so waiting passes still open");
@@ -277,7 +320,7 @@ window.runWhsChecks = async function runWhsChecks() {
 
       const beforeMove = (await access()).publicKey;
       const nextCode = "ABCDE23456";
-      put({ recordType: "WHSWebProfile", recordName: await profileRecordName(nextCode), fields: { nameSeal: { value: await sealProfileNames(nextCode, "José Ñandú", "José") } } }, me);
+      put({ recordType: "WHSWebProfile", recordName: await profileRecordName(nextCode), fields: { nameSeal: { value: await sealProfileNames(nextCode, "José Ñandú", "José", await profileRecordName(nextCode)) } } }, me);
       const movedTo = async () => studentAddressAccess(cloud.get(await profileRecordName(nextCode)), nextCode);
       check(await moveWebAddress(code, nextCode) === "moved" && (await movedTo()).tag === keptTag && (await movedTo()).id === "7777" && addrToBase64((await movedTo()).publicKey) !== addrToBase64(beforeMove), "a web code reset moves the ID to the new code with a new key");
       const movedCard = await addrReadCard(fieldValue(cloud.get(addrCardRecordName(keptTag)), "nameSeal"), keptTag);
@@ -361,7 +404,7 @@ window.runWhsChecks = async function runWhsChecks() {
       check(!!madeCard && cards().length === 1 && made.recordType === "WHSWebProfile" && fieldValue(made, "role") === "address", "staff registration publishes the same kind of address card");
       const madeWho = madeCard ? await addrOpenWho(madeCard.who, tag, addrSchool) : null;
       check(!!madeWho && madeWho.id === addr.id && madeWho.name === "Ana Ruiz", "the ID and name staff typed are what teachers will find");
-      check(!!grant && grant.recordType === PASS_TYPE && fieldValue(grant, "kind") === "addrgrant" && String(fieldValue(grant, "dates")).indexOf("whs1.") === 0, "the student's key waits in a staff-made record, locked with the setup code");
+      check(!!grant && grant.recordType === PASS_TYPE && fieldValue(grant, "kind") === "addrgrant" && String(fieldValue(grant, "dates")).indexOf("whs5.") === 0, "the student's key waits in a staff-made record, locked with the setup code");
       check(![...cloud.values()].some((r) => { const text = JSON.stringify(r); return text.includes(addr.id) || text.includes(setup) || text.includes("Ana Ruiz"); }), "neither the ID number, the setup code nor the name is stored in the clear");
       check(pendingAddressGrants().some((item) => item.name === grantName), "the staff browser remembers the grant so it can delete it");
       restore();
@@ -375,8 +418,8 @@ window.runWhsChecks = async function runWhsChecks() {
       check(await claimAddressGrant(setup) === "claimed", "the student's browser picks up its key with the setup code, without Apple sign-in");
       const mine = localAddressAccess();
       check(!!mine && mine.tag === tag && mine.pub === madeCard.enc, "the key the student holds is the one on the card");
-      const ticket = mine ? await addrMakeTicket(addr.passID, tag, "ABCDE23456", madeCard.encryptionKey, addrSchool) : null;
-      check(!!ticket && await addrOpenTicket(ticket, addr.passID, tag, mine.privateKey, mine.publicKey, addrSig) === "ABCDE23456", "a pass sent to a staff-registered ID opens for that student");
+      const ticket = mine ? await addrMakeTicket(addr.passID, tag, testPassKey, madeCard.encryptionKey, addrSchool) : null;
+      check(!!ticket && await addrOpenTicket(ticket, addr.passID, tag, mine.privateKey, mine.publicKey, addrSig) === testPassKey, "a pass sent to a staff-registered ID opens for that student");
       check(await webStudentIDState() === "registered", "the student's screen shows the ID as registered");
       show("more"); await sleep(80);
       check(!!document.getElementById("studentIdSetup") && !document.getElementById("setupCodeValue"), "once registered, the setup code is no longer shown");
@@ -682,6 +725,11 @@ window.runWhsChecks = async function runWhsChecks() {
     check(codeKeyCache.has("ABCDE23456") && codeKeyCache.size === 1 && passKeyCache.size === 5, "pass keys are cached apart from the student's code key");
     forgetCodeKey("AAAAA33333");
     check(passKeyCache.size === 4, "a pass key can be forgotten on its own");
+    const cachedPassKey = newPassKey();
+    await rememberPassKey(cachedPassKey);
+    check(codeKeyCache.size === 1 && passKeyCache.size === 5 && passKeyCache.has(cachedPassKey), "a 256-bit pass key is kept with the other pass keys");
+    forgetCodeKey(cachedPassKey);
+    check(passKeyCache.size === 4, "and forgotten on its own");
 
     // Deleting a profile only reports success when iCloud confirms every record is gone.
     const guest = { key: "ABCDE23456", cloudSaved: true };
@@ -731,7 +779,7 @@ window.runWhsChecks = async function runWhsChecks() {
     const handle = JSON.parse(savedText).key;
     forgetCodeKeys();
     check(await profileRecordName(handle) === "profile.v2.5cc110d3709f3aa31942364a676d2032", "the device key finds the same records after a restart");
-    check(await openSeal(handle, "whs1.C6t8uM5f3OYCmyozqyq6wi3pGxGATVjaoZi8K1GdfoL8wLmPdqmvDuvM92YQ2R2OxoseOGI/") === "Grade 10 · Señor García", "the device key opens the student's data");
+    check(await openSeal(handle, "whs1.C6t8uM5f3OYCmyozqyq6wi3pGxGATVjaoZi8K1GdfoL8wLmPdqmvDuvM92YQ2R2OxoseOGI/") === "Grade 10 · Señor García" && await openSeal(handle, appSeal, sealPlaceName, "gradeSeal") === "Grade 10 · Señor García" && await openSeal(handle, appSeal, sealPlaceName, "nameSeal") === "", "the device key opens the student's data, each value only in its own field");
     const stored = await keyStoreDo("readonly", (store) => store.get("5cc110d3709f3aa31942364a676d2032"));
     check(stored && stored.extractable === false, "the device key can't be read out of the browser");
     profile.key = handle;

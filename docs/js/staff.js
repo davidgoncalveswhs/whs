@@ -406,14 +406,14 @@ async function allocateGuestStudentKey(person) {
     let existing = [];
     try { existing = await restLookup([recordName]); } catch (_) { existing = []; }
     if (existing.length) continue;
-    const sealedGrade = await sealText(key, String(person.grade || ""));
-    const sealedNames = await sealProfileNames(key, person.displayName || person.firstName || "Warrior", person.firstName || person.displayName || "");
-    if (sealedNames.indexOf("whs1.") !== 0) return "";
+    const sealedGrade = await sealText(key, String(person.grade || ""), recordName, "gradeSeal");
+    const sealedNames = await sealProfileNames(key, person.displayName || person.firstName || "Warrior", person.firstName || person.displayName || "", recordName);
+    if (sealedNames.indexOf(SEAL_PREFIX) !== 0) return "";
     const fields = {
       nameSeal: { value: sealedNames },
       role: { value: "student" }
     };
-    if (String(sealedGrade).indexOf("whs1.") === 0) fields.gradeSeal = { value: sealedGrade };
+    if (String(sealedGrade).indexOf(SEAL_PREFIX) === 0) fields.gradeSeal = { value: sealedGrade };
     try {
       await restModify({
         recordType: "WHSWebProfile",

@@ -237,15 +237,18 @@ async function applyPassIcons(records) {
   }
   const code = usableCode(profile && profile.key);
   for (const record of missing) {
-    const rawParts = (grouped[record.recordName] || []).filter(Boolean);
+    // Each piece keeps its place in the list: a locked piece opens only as the record it was written for.
+    const rawParts = grouped[record.recordName] || [];
     const parts = [];
     let broken = false;
-    for (const part of rawParts) {
+    for (let index = 0; index < rawParts.length; index += 1) {
+      const part = rawParts[index];
+      if (!part) continue;
       if (part === "whs0.") { broken = true; break; }
-      if (String(part).indexOf("whs1.") === 0) {
+      if (isSealed(part)) {
         const partCode = record._sealKey || code;
         if (!record._sealKey && !isUsableCode(code)) { broken = true; break; }
-        const open = await openSeal(partCode, part);
+        const open = await openSeal(partCode, part, "passimg." + record.recordName + "." + index, "destination");
         if (!open) { broken = true; break; }
         parts.push(open);
       } else parts.push(part);

@@ -1084,7 +1084,7 @@ async function saveStaffPassBody(id, body) {
   if (!ckWebAuthToken() || !id) return false;
   let text = "";
   try { text = JSON.stringify(body || {}); } catch (_) { return false; }
-  const sealed = await sealStaffBody(text);
+  const sealed = await sealStaffBody(text, "body." + id, "passIDs");
   if (sealed.indexOf(STAFF_BODY_PREFIX) !== 0 || sealed.length > 900000) return false;
   const record = {
     recordType: CAMPUS_TYPE,
@@ -1104,7 +1104,7 @@ async function saveStaffPassBody(id, body) {
 async function applyStaffBodies(records) {
   const hiddenField = (value) => {
     const raw = String(value || "");
-    return raw.indexOf("whs1.") === 0 || raw === "whs0.";
+    return isSealed(raw) || raw === "whs0.";
   };
   const need = (records || []).filter((record) => ["studentName", "destination", "dates", "teacherName"].some((key) => hiddenField(fieldValue(record, key))));
   if (!need.length) return;
@@ -1114,7 +1114,7 @@ async function applyStaffBodies(records) {
     const body = byName.get(("body." + passRecordName(record)).toLowerCase());
     if (!body) continue;
     let parsed = null;
-    try { parsed = JSON.parse(await openStaffBody(fieldValue(body, "passIDs") || "")); } catch (_) { parsed = null; }
+    try { parsed = JSON.parse(await openStaffBody(fieldValue(body, "passIDs") || "", body.recordName, "passIDs")); } catch (_) { parsed = null; }
     if (!parsed) continue;
     if (String(fieldValue(body, "passIDs") || "").indexOf(STAFF_BODY_PREFIX) !== 0 && verifiedStaffRole()) {
       await saveStaffPassBody(passRecordName(record), parsed);

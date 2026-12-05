@@ -90,13 +90,49 @@ const CODE_KDF_SALT = new TextEncoder().encode("whs-code-v2");
 const CODE_KDF_ROUNDS = 150000;
 const codeKeyCache = new Map();
 // One-time keys of passes sent to a student ID are kept apart from web codes, so opening a
-// student's passes never pushes their own code's key out of the small cache above. The derivation
-// is the same; only where the result is remembered differs.
+// student's passes never pushes their own code's key out of the small cache above. Passes sent
+// before each pass had a 256-bit key used a ten-character key, derived like a code.
 const passKeyCache = new Map();
 const PASS_KEY_CACHE_LIMIT = 32;
+// A pass sent to a student ID is locked with its own key: 32 random bytes, written as 64 hex digits
+// so it travels through the same parameters as a web code. It is used as the AES-256 key directly;
+// nobody types it, so it is not stretched with PBKDF2. Must match WHSPrivateSeal.swift.
+function isPassKey(value) {
+  return /^[0-9A-F]{64}$/.test(normalizeCode(value));
+}
+function newPassKey() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+function passKeyBytes(value) {
+  const hex = normalizeCode(value);
+  if (!isPassKey(hex)) return null;
+  const out = new Uint8Array(32);
+  for (let i = 0; i < 32; i += 1) out[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return out;
+}
+function passKeyFromBytes(bytes) {
+  if (!bytes || bytes.length !== 32) return "";
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("").toUpperCase();
+}
+// Anything sealText can lock with: a web code, a saved device key, or a one-time pass key.
+function isSealKey(value) {
+  return isUsableCode(value) || isPassKey(value);
+}
 function deriveCodeKeys(code, oneTimePassKey) {
   if (isKeyHandle(code)) return deviceKeyFor(code);
   const compact = normalizeCode(code);
+  if (isPassKey(compact)) {
+    if (!passKeyCache.has(compact)) {
+      if (passKeyCache.size >= PASS_KEY_CACHE_LIMIT) passKeyCache.delete(passKeyCache.keys().next().value);
+      const ticket = profileSession;
+      const pending = crypto.subtle.importKey("raw", passKeyBytes(compact), "AES-GCM", false, ["encrypt", "decrypt"])
+        .then((key) => ({ key, tag: "" }));
+      pending.catch(() => passKeyCache.delete(compact));
+      pending.then(() => { if (!sameSession(ticket) && passKeyCache.get(compact) === pending) passKeyCache.delete(compact); }, () => {});
+      passKeyCache.set(compact, pending);
+    }
+    return passKeyCache.get(compact);
+  }
   if (compact.length !== 10) return Promise.resolve(null);
   if (passKeyCache.has(compact)) return passKeyCache.get(compact);
   const cache = oneTimePassKey ? passKeyCache : codeKeyCache;
@@ -169,12 +205,29 @@ function base64ToBytes(text) {
   return bytes;
 }
 // Staff copies of passes are encrypted with the school key: a random key stored once in CloudKit
-// in its own staff-only record type, WHSStaffKey. No key is in this code. "whs3." marks that format;
-// older "whs2." copies used a key that was in the code and can't be opened.
+// in its own staff-only record type, WHSStaffKey. No key is in this code. Older "whs2." copies used
+// a key that was in the code and can't be opened.
 const STAFF_KEY_TYPE = "WHSStaffKey";
 const STAFF_KEY_NAME = "whs-staff-key";
-const STAFF_BODY_PREFIX = "whs3.";
-const STAFF_BODY_CONTEXT = new TextEncoder().encode("whs-staff-body-v3");
+// "whs6." is tied to the record and field it was written for: both are mixed into the lock
+// (AES-GCM additional data), so a staff copy moved to another record doesn't open. "whs3." is the
+// earlier format, tied to nothing; it is still read, never written.
+const STAFF_BODY_PREFIX = "whs6.";
+const STAFF_BODY_OLD_PREFIX = "whs3.";
+const STAFF_BODY_OLD_CONTEXT = new TextEncoder().encode("whs-staff-body-v3");
+// Turn off once nothing in the earlier formats is left (see also WHSPrivateSeal.readsUnboundSeals).
+const READS_UNBOUND_SEALS = true;
+function isStaffSealed(value) {
+  const raw = String(value || "");
+  return raw.indexOf(STAFF_BODY_PREFIX) === 0 || raw.indexOf(STAFF_BODY_OLD_PREFIX) === 0;
+}
+// Record names are compared without regard to case.
+function sealPlace(label, record, field) {
+  const name = String(record || "").toLowerCase();
+  const part = String(field || "");
+  if (!name || !part) return null;
+  return new TextEncoder().encode(label + "|" + name + "|" + part);
+}
 async function readStaffKeyRecord() {
   const response = await cloudFetch(restPublicUrl("records/lookup", false), {
     method: "POST",
@@ -222,29 +275,33 @@ async function staffBodyKey() {
   if (!key) window._staffKeyPromise = null;
   return key;
 }
-async function sealStaffBody(plain) {
+async function sealStaffBody(plain, record, field) {
   const text = String(plain || "");
-  if (!text) return "";
+  const place = sealPlace("whs-staff-v6", record, field);
+  if (!text || !place) return "";
   const key = await staffBodyKey();
   if (!key) return "";
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: STAFF_BODY_CONTEXT }, key, new TextEncoder().encode(text)));
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: place }, key, new TextEncoder().encode(text)));
   const blob = new Uint8Array(iv.length + cipher.length);
   blob.set(iv, 0);
   blob.set(cipher, iv.length);
   return STAFF_BODY_PREFIX + bytesToBase64(blob);
 }
-async function openStaffBody(stored) {
+async function openStaffBody(stored, record, field) {
   const raw = String(stored || "");
   if (raw.indexOf("whs2.") === 0) return "";
-  if (raw.indexOf(STAFF_BODY_PREFIX) !== 0) return raw;
-  const blob = (() => { try { return base64ToBytes(raw.slice(STAFF_BODY_PREFIX.length)); } catch (_) { return null; } })();
-  if (!blob || blob.length <= 28) return "";
+  if (!isStaffSealed(raw)) return raw;
+  const bound = raw.indexOf(STAFF_BODY_PREFIX) === 0;
+  if (!bound && !READS_UNBOUND_SEALS) return "";
+  const place = bound ? sealPlace("whs-staff-v6", record, field) : STAFF_BODY_OLD_CONTEXT;
+  const blob = (() => { try { return base64ToBytes(raw.slice(5)); } catch (_) { return null; } })();
+  if (!place || !blob || blob.length <= 28) return "";
   const attempt = async () => {
     const key = await staffBodyKey();
     if (!key) return null;
     try {
-      const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.slice(0, 12), additionalData: STAFF_BODY_CONTEXT }, key, blob.slice(12));
+      const clear = await crypto.subtle.decrypt({ name: "AES-GCM", iv: blob.slice(0, 12), additionalData: place }, key, blob.slice(12));
       return new TextDecoder().decode(clear);
     } catch (_) {
       return null;
@@ -258,58 +315,72 @@ async function openStaffBody(stored) {
   }
   return text || "";
 }
-// Locks text with the student's code. Returns "" when it can't be locked, so a bad code never
-// stores the text in the clear.
-async function sealText(code, plain) {
+// "whs5." text is tied to the record and field it was written for, the same way. "whs1." is the
+// earlier format, locked with the same key but tied to nothing; it is still read, never written.
+const SEAL_PREFIX = "whs5.";
+const SEAL_OLD_PREFIX = "whs1.";
+const SEAL_FILE_HEADER = "whs5:";
+function isSealed(value) {
+  const raw = String(value || "");
+  return raw.indexOf(SEAL_PREFIX) === 0 || raw.indexOf(SEAL_OLD_PREFIX) === 0;
+}
+// Locks text for one field of one record, with the student's code or a pass's one-time key.
+// Returns "" when it can't be locked, so a bad code or a missing place never stores the text in the clear.
+async function sealText(code, plain, record, field) {
   const text = String(plain || "");
-  if (!text || !isUsableCode(code)) return "";
+  const place = sealPlace("whs-seal-v5", record, field);
+  if (!text || !place || !isSealKey(code)) return "";
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await sealKey(code), new TextEncoder().encode(text)));
+  const cipher = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: place }, await sealKey(code), new TextEncoder().encode(text)));
   const blob = new Uint8Array(iv.length + cipher.length);
   blob.set(iv, 0);
   blob.set(cipher, iv.length);
-  return "whs1." + bytesToBase64(blob);
+  return SEAL_PREFIX + bytesToBase64(blob);
 }
-async function openSeal(code, stored) {
-  const raw = String(stored || "");
-  if (raw.indexOf("whs1.") !== 0) return raw;
-  try {
-    const blob = base64ToBytes(raw.slice(5));
-    if (blob.length <= 28) return "";
-    const clear = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: blob.slice(0, 12) },
-      await sealKey(code),
-      blob.slice(12)
-    );
-    return new TextDecoder().decode(clear);
-  } catch (_) {
-    return "";
-  }
-}
-async function sealedOrPlain(code, sealed, plain) {
-  const opened = await openSeal(code, sealed);
-  if (opened) return opened;
-  const fallback = String(plain || "");
-  return fallback.indexOf("whs1.") === 0 ? "" : fallback;
-}
-async function decryptSealedBytes(code, bytes) {
-  if (!bytes || bytes.length < 29) return null;
-  let head = "";
-  try { head = new TextDecoder().decode(bytes.slice(0, 5)); } catch (_) { head = ""; }
-  if (head === "whs1.") {
-    const opened = await openSeal(code, new TextDecoder().decode(bytes));
-    return opened ? new TextEncoder().encode(opened) : null;
+// The locked bytes (nonce, data, tag) opened for this place; null when they don't open.
+async function openSealedBlob(code, blob, record, field, bound) {
+  if (!blob || blob.length <= 28) return null;
+  const params = { name: "AES-GCM", iv: blob.slice(0, 12) };
+  if (bound) {
+    const place = sealPlace("whs-seal-v5", record, field);
+    if (!place) return null;
+    params.additionalData = place;
+  } else if (!READS_UNBOUND_SEALS || isPassKey(code)) {
+    // A one-time pass key opens only the tied format.
+    return null;
   }
   try {
-    const clear = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: bytes.slice(0, 12) },
-      await sealKey(code),
-      bytes.slice(12)
-    );
-    return new Uint8Array(clear);
+    return new Uint8Array(await crypto.subtle.decrypt(params, await sealKey(code), blob.slice(12)));
   } catch (_) {
     return null;
   }
+}
+async function openSeal(code, stored, record, field) {
+  const raw = String(stored || "");
+  if (!isSealed(raw)) return raw;
+  let blob = null;
+  try { blob = base64ToBytes(raw.slice(5)); } catch (_) { return ""; }
+  const clear = await openSealedBlob(code, blob, record, field, raw.indexOf(SEAL_PREFIX) === 0);
+  return clear ? new TextDecoder().decode(clear) : "";
+}
+async function sealedOrPlain(code, sealed, plain, record, field) {
+  const opened = await openSeal(code, sealed, record, field);
+  if (opened) return opened;
+  const fallback = String(plain || "");
+  return isSealed(fallback) ? "" : fallback;
+}
+// A sealed file is "whs5:" then the locked bytes. Earlier files were the locked bytes alone, or
+// the text form ("whs1." or "whs5.") saved as a file.
+async function decryptSealedBytes(code, bytes, record, field) {
+  if (!bytes || bytes.length < 29) return null;
+  let head = "";
+  try { head = new TextDecoder().decode(bytes.slice(0, 5)); } catch (_) { head = ""; }
+  if (head === SEAL_FILE_HEADER) return openSealedBlob(code, bytes.slice(5), record, field, true);
+  if (head === SEAL_PREFIX || head === SEAL_OLD_PREFIX) {
+    const opened = await openSeal(code, new TextDecoder().decode(bytes), record, field);
+    return opened ? new TextEncoder().encode(opened) : null;
+  }
+  return openSealedBlob(code, bytes, record, field, false);
 }
 function imageValueFromBytes(bytes) {
   if (!bytes || !bytes.length) return "";
@@ -324,7 +395,7 @@ async function openSealedFile(code, record, field) {
   try {
     const response = await fetch(url, { credentials: "omit", cache: "no-store" });
     if (!response.ok) return null;
-    return decryptSealedBytes(code, new Uint8Array(await response.arrayBuffer()));
+    return decryptSealedBytes(code, new Uint8Array(await response.arrayBuffer()), passRecordName(record), field);
   } catch (_) {
     return null;
   }
@@ -332,23 +403,23 @@ async function openSealedFile(code, record, field) {
 // The student's name is locked with their code too (nameSeal). Older records kept it in the clear.
 async function profileNames(record, code) {
   let names = null;
-  try { names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"))) || "null"); } catch (_) {}
+  try { names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"), passRecordName(record), "nameSeal")) || "null"); } catch (_) {}
   const displayName = String((names && names.displayName) || fieldValue(record, "displayName") || "");
   const firstName = String((names && names.firstName) || fieldValue(record, "firstName") || "");
   return { displayName, firstName };
 }
-async function sealProfileNames(code, displayName, firstName) {
-  return sealText(code, JSON.stringify({ displayName: String(displayName || ""), firstName: String(firstName || "") }));
+async function sealProfileNames(code, displayName, firstName, recordName) {
+  return sealText(code, JSON.stringify({ displayName: String(displayName || ""), firstName: String(firstName || "") }), recordName, "nameSeal");
 }
 async function profileSecrets(record, code) {
   const photoFile = await openSealedFile(code, record, "photoFile");
   const swipeFile = await openSealedFile(code, record, "swipeFile");
   const studyFile = await openSealedFile(code, record, "studyFile");
   return {
-    grade: await sealedOrPlain(code, fieldValue(record, "gradeSeal"), fieldValue(record, "grade")),
-    photo: photoFile ? imageValueFromBytes(photoFile) : await sealedOrPlain(code, fieldValue(record, "photoSeal"), fieldValue(record, "profilePhoto")),
-    swipe: swipeFile ? imageValueFromBytes(swipeFile) : await sealedOrPlain(code, fieldValue(record, "swipeSeal"), fieldValue(record, "swipeCard")),
-    study: studyFile ? new TextDecoder().decode(studyFile) : await sealedOrPlain(code, fieldValue(record, "studySeal"), fieldValue(record, "studyJSON"))
+    grade: await sealedOrPlain(code, fieldValue(record, "gradeSeal"), fieldValue(record, "grade"), passRecordName(record), "gradeSeal"),
+    photo: photoFile ? imageValueFromBytes(photoFile) : await sealedOrPlain(code, fieldValue(record, "photoSeal"), fieldValue(record, "profilePhoto"), passRecordName(record), "photoSeal"),
+    swipe: swipeFile ? imageValueFromBytes(swipeFile) : await sealedOrPlain(code, fieldValue(record, "swipeSeal"), fieldValue(record, "swipeCard"), passRecordName(record), "swipeSeal"),
+    study: studyFile ? new TextDecoder().decode(studyFile) : await sealedOrPlain(code, fieldValue(record, "studySeal"), fieldValue(record, "studyJSON"), passRecordName(record), "studySeal")
   };
 }
 function isGateRecordName(id) {

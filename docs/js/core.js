@@ -583,7 +583,7 @@ async function eraseOwnedProfileRecords(person, keepCard) {
     for (const record of looked.records || []) {
       if (String(record.recordName || "") !== profileName) continue;
       try {
-        const access = JSON.parse((await openSeal(key, fieldValue(record, "nameSeal"))) || "null");
+        const access = JSON.parse((await openSeal(key, fieldValue(record, "nameSeal"), record.recordName, "nameSeal")) || "null");
         const tag = access && access.addr && access.addr.tag;
         if (addrIsTag(tag)) seals.push(addrCardRecordName(tag));
       } catch (_) {}

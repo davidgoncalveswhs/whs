@@ -302,13 +302,9 @@ function addrWinner(claims, blockedUsers) {
   return best ? { claim: best.newest, others: owners.size - 1 } : null;
 }
 
-// Ten characters from the same alphabet as a web code: each pass gets its own one-time key.
+// Each pass gets its own random 256-bit key (see newPassKey in cloud.js).
 function addrNewPassKey() {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const random = crypto.getRandomValues(new Uint8Array(10));
-  let out = "";
-  for (let i = 0; i < 10; i += 1) out += alphabet[random[i] % 32];
-  return out;
+  return newPassKey();
 }
 function addrPassKeyContext(passID, tag) {
   return "whs-pass-key-v1|" + String(passID || "").toUpperCase() + "|" + tag;
@@ -318,8 +314,9 @@ function addrTicketMessage(passID, tag, sealedKey) {
 }
 // What a teacher leaves in the student's inbox: the pass's key, encrypted to the student and signed by the school.
 async function addrMakeTicket(passID, tag, passKey, studentPublic, school) {
-  if (!addrIsTag(tag) || !school) return null;
-  const sealedKey = await addrSeal(addrBytes(passKey), studentPublic, addrPassKeyContext(passID, tag));
+  const keyBytes = passKeyBytes(passKey);
+  if (!addrIsTag(tag) || !school || !keyBytes) return null;
+  const sealedKey = await addrSeal(keyBytes, studentPublic, addrPassKeyContext(passID, tag));
   if (!sealedKey) return null;
   const message = addrTicketMessage(passID, tag, sealedKey);
   const signature = await addrSign(message, school.signing.privateKey, school.signing.publicKey);
@@ -332,8 +329,12 @@ async function addrOpenTicket(ticket, passID, tag, studentPrivate, studentPublic
   if (!ticket || !addrIsTag(tag)) return "";
   if (!(await addrVerify(ticket.signature, addrTicketMessage(passID, tag, ticket.sealedKey), schoolSigningPublic))) return "";
   const plain = await addrOpen(ticket.sealedKey, studentPrivate, studentPublic, addrPassKeyContext(passID, tag));
-  const key = plain ? new TextDecoder().decode(plain) : "";
-  return key.length === 10 ? key : "";
+  if (!plain) return "";
+  if (plain.length === 32) return passKeyFromBytes(plain);
+  // Tickets made before passes had 256-bit keys carry a ten-character key instead.
+  let key = "";
+  try { key = new TextDecoder().decode(plain); } catch (_) { key = ""; }
+  return READS_UNBOUND_SEALS && key.length === 10 && normalizeCode(key) === key ? key : "";
 }
 
 // The school's two key pairs. The private halves are stored encrypted with the staff key.

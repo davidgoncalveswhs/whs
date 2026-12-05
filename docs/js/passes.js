@@ -20,8 +20,8 @@ async function revealStudentPasses(records, code) {
   for (const record of records || []) {
     for (const field of ["studentName", "destination", "dates", "teacherName"]) {
       const raw = String(fieldValue(record, field) || "");
-      if (raw.indexOf("whs1.") !== 0) continue;
-      const open = await openSeal(key, raw);
+      if (!isSealed(raw)) continue;
+      const open = await openSeal(key, raw, passRecordName(record), field);
       if (!open) continue;
       record.fields = record.fields || {};
       record.fields[field] = { value: open };
@@ -207,7 +207,7 @@ async function addressSchoolKeys(refetch) {
   requireSchoolKeyType(record);
   if (!record) {
     const fresh = await addrNewSchoolKeys();
-    const sealed = await sealStaffBody(addrSchoolSecretsJSON(fresh));
+    const sealed = await sealStaffBody(addrSchoolSecretsJSON(fresh), ADDR_SCHOOL_KEY_NAME, "dates");
     if (!sealed) return null;
     try {
       await createPassRecord({
@@ -233,7 +233,7 @@ async function addressSchoolKeys(refetch) {
   const unusable = () => Object.assign(new Error("FAIL"), { reason: "addrkey-open" });
   const shown = addressSchoolPublic(record);
   if (!shown) throw unusable();
-  const secrets = await openStaffBody(fieldValue(record, "dates"));
+  const secrets = await openStaffBody(fieldValue(record, "dates"), ADDR_SCHOOL_KEY_NAME, "dates");
   if (!secrets) throw unusable();
   const keys = await addrSchoolKeysFrom(secrets, shown.encryption, shown.signing);
   if (!keys) throw unusable();
@@ -261,8 +261,8 @@ async function addressBlocks() {
     if (role.state !== "staff" || role.role !== "administrator") return [];
   }
   const stored = String(fieldValue(record, "dates") || "");
-  if (stored.indexOf(STAFF_BODY_PREFIX) !== 0) return [];
-  return addrBlocksFrom(await openStaffBody(stored));
+  if (!isStaffSealed(stored)) return [];
+  return addrBlocksFrom(await openStaffBody(stored, ADDR_BLOCKS_NAME, "dates"));
 }
 // Every card staff can open, by ID number: Map of ID -> [{ record, card, name, creator, createdAt }].
 // Reading it means fetching every slot, so it is kept for a few minutes (in memory only, and
@@ -488,7 +488,7 @@ async function removeUnsentPass(id) {
 // with their web code, read fresh each time, and never saved in the browser.
 async function studentAddressAccess(record, code) {
   try {
-    const names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"))) || "null");
+    const names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"), record.recordName, "nameSeal")) || "null");
     const access = addrAccessFrom(names);
     if (!access) return null;
     return { tag: access.tag, id: access.id, privateKey: access.privateKey, publicKey: access.publicKey, ns: access.ns, names };
@@ -518,15 +518,15 @@ async function ownAddressProfile(code) {
   const record = looked.records.get(profileName);
   if (!record) return null;
   let names = null;
-  try { names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"))) || "null"); } catch (_) { names = null; }
+  try { names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"), profileName, "nameSeal")) || "null"); } catch (_) { names = null; }
   if (!names || typeof names !== "object") throw Object.assign(new Error("FAIL"), { reason: "sealed" });
   return { recordName: profileName, names, access: addrAccessFrom(names) };
 }
 async function saveOwnAddressAccess(code, own, access) {
   const names = { displayName: String(own.names.displayName || ""), firstName: String(own.names.firstName || "") };
   if (access) names.addr = { tag: access.tag, id: String(access.id || ""), key: access.key, pub: access.pub, ns: String(access.ns || "") };
-  const sealed = await sealText(code, JSON.stringify(names));
-  if (String(sealed).indexOf("whs1.") !== 0) throw Object.assign(new Error("FAIL"), { reason: "seal" });
+  const sealed = await sealText(code, JSON.stringify(names), own.recordName, "nameSeal");
+  if (String(sealed).indexOf(SEAL_PREFIX) !== 0) throw Object.assign(new Error("FAIL"), { reason: "seal" });
   await restModify({ recordType: "WHSWebProfile", recordName: own.recordName, fields: { nameSeal: { value: sealed } } }, "forceUpdate");
 }
 // True when every name is gone (deleted now, or was never there).
@@ -752,9 +752,9 @@ async function claimAddressGrant(setupCode) {
     if (!record || String(record.recordType || "") !== PASS_TYPE) return "waiting";
     if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_GRANT_KIND) return "waiting";
     const sealed = String(fieldValue(record, "dates") || "");
-    if (sealed.indexOf("whs1.") !== 0) return "waiting";
+    if (!isSealed(sealed)) return "waiting";
     let access = null;
-    try { access = addrAccessFrom({ addr: JSON.parse((await openSeal(code, sealed)) || "null") }); } catch (_) { access = null; }
+    try { access = addrAccessFrom({ addr: JSON.parse((await openSeal(code, sealed, name, "dates")) || "null") }); } catch (_) { access = null; }
     if (!access) return "waiting";
     // The key is only kept once the card teachers will find really carries it.
     const matches = await addressCardMatches(access);
@@ -854,9 +854,9 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
     const card = sealedWho ? await addrMakeCard(tag, encryption.publicKey, signing, sealedWho) : "";
     const grant = await sealText(code, JSON.stringify({
       tag, key: addrToBase64(encryption.privateKey), pub: addrToBase64(encryption.publicKey)
-    }));
+    }), grantName, "dates");
     forgetCodeKey(code);
-    if (!card || String(grant).indexOf("whs1.") !== 0 || !sameSession(session)) return { state: "unavailable" };
+    if (!card || String(grant).indexOf(SEAL_PREFIX) !== 0 || !sameSession(session)) return { state: "unavailable" };
     await restModify({ recordType: "WHSWebProfile", recordName: cardName,
       fields: { role: { value: ADDR_CARD_ROLE }, nameSeal: { value: card } } }, existing ? "forceUpdate" : "create");
     // Noted before it is written, so it is cleaned up even if this page closes right after.
@@ -911,8 +911,8 @@ async function revealAddressedPass(record, candidates) {
     let any = false;
     for (const field of ["studentName", "destination", "dates", "teacherName"]) {
       const raw = String(fieldValue(record, field) || "");
-      if (raw.indexOf("whs1.") !== 0) continue;
-      const open = await openSeal(key, raw);
+      if (!isSealed(raw)) continue;
+      const open = await openSeal(key, raw, passRecordName(record), field);
       if (open) { opened[field] = open; any = true; }
     }
     if (!any) { forgetCodeKey(key); continue; }
@@ -933,8 +933,8 @@ async function attachPassIcon(recordName, file, onProgress, sealCode) {
     const code = normalizeCode(sealCode || "");
     const records = [];
     for (let i = 0; i < parts.length; i += 1) {
-      const chunk = await sealText(code, parts[i]);
-      if (chunk.indexOf("whs1.") !== 0) return;
+      const chunk = await sealText(code, parts[i], "passimg." + recordName + "." + i, "destination");
+      if (chunk.indexOf(SEAL_PREFIX) !== 0) return;
       records.push({
         recordType: PASS_TYPE,
         recordName: "passimg." + recordName + "." + i,
@@ -1044,12 +1044,12 @@ async function issuePassFromWeb() {
       kind: { value: kind },
       // Same marker the app writes, so revoking the pass can find and free its inbox slot.
       passIDs: { value: "addr." + found.tag },
-      studentName: { value: await sealText(code, studentName) },
-      destination: { value: await sealText(code, destination) },
-      dates: { value: await sealText(code, dates) },
-      teacherName: { value: await sealText(code, teacherName) }
+      studentName: { value: await sealText(code, studentName, recordName, "studentName") },
+      destination: { value: await sealText(code, destination, recordName, "destination") },
+      dates: { value: await sealText(code, dates, recordName, "dates") },
+      teacherName: { value: await sealText(code, teacherName, recordName, "teacherName") }
     };
-    if (["studentName", "destination", "dates", "teacherName"].some((key) => String(fields[key].value).indexOf("whs1.") !== 0)) {
+    if (["studentName", "destination", "dates", "teacherName"].some((key) => String(fields[key].value).indexOf(SEAL_PREFIX) !== 0)) {
       throw Object.assign(new Error("FAIL"), { reason: "seal" });
     }
     unsent = recordName;
