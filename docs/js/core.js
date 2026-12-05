@@ -477,6 +477,8 @@ function parkCkAuth() {
   document.body.classList.remove("whs-apple-gate");
 }
 function closeSheet() {
+  // A question that is waiting for an answer: closing the sheet answers no.
+  if (window._askAnswer) { window._askAnswer(false); return; }
   if (window._passWipeBusy || window._issuePassBusy) return;
   if (!gateWantsAppleAuth()) parkCkAuth();
   sheet.classList.add("hidden");
@@ -485,6 +487,28 @@ function closeSheet() {
 function openSheet(html) {
   sheetCard.innerHTML = html;
   sheet.classList.remove("hidden");
+}
+// Asks a yes-or-no question in the site's own sheet and resolves true or false. The answer comes
+// from a click, so a window opened straight afterwards still counts as opened by that click.
+function askSheet(title, body, yesLabel) {
+  const c = t();
+  if (window._askAnswer) window._askAnswer(false);
+  return new Promise((resolve) => {
+    window._askAnswer = (answer) => {
+      window._askAnswer = null;
+      sheet.classList.add("hidden");
+      sheetCard.innerHTML = "";
+      resolve(answer);
+    };
+    openSheet(`
+      <div class="card-title"><b>${escapeHtml(title)}</b></div>
+      <p class="muted" style="white-space:pre-line;">${escapeHtml(body)}</p>
+      <button class="primary" type="button" id="askYes">${escapeHtml(yesLabel)}</button>
+      <button class="ghost" type="button" id="askNo" style="width:100%;margin-top:8px;">${escapeHtml(c.cancel)}</button>`);
+    document.getElementById("askYes").addEventListener("click", () => window._askAnswer && window._askAnswer(true));
+    document.getElementById("askNo").addEventListener("click", () => window._askAnswer && window._askAnswer(false));
+    document.getElementById("askNo").focus();
+  });
 }
 function confirmRemoveProfile() {
   const c = t();

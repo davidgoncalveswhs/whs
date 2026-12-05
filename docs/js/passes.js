@@ -946,7 +946,7 @@ async function issuePassFromWeb() {
     if (found.state === "broken") throw Object.assign(new Error("FAIL"), { reason: "card" });
     if (found.state !== "found") throw Object.assign(new Error("FAIL"), { reason: found.reason === "blocked-unknown" ? "blocked-unknown" : "lookup" });
     // The teacher confirms who the ID was registered as before anything is sent.
-    if (!window.confirm(issuePassConfirmText(c, found, studentName))) throw Object.assign(new Error("STOP"), { stopped: true });
+    if (!(await askSheet(c.issuePassConfirmTitle, issuePassConfirmText(c, found, studentName), c.issuePassConfirmSend))) throw Object.assign(new Error("STOP"), { stopped: true });
     let school = await addressSchoolKeys();
     if (!school) throw Object.assign(new Error("STAFF"), { staff: true });
     const recordName = newPassRecordName();

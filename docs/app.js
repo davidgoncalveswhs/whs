@@ -177,8 +177,10 @@ async function loadPasses() {
     await applyPassIcons(usable);
     if (view === "passes") paintPassLog();
   } catch (error) {
-    if (view === "passes" && node && !document.getElementById("passes")) {
-      node.insertAdjacentHTML("beforeend", `<p class="error">${escapeHtml(error.message)}</p>`);
+    // Nothing to show from before: say the load failed instead of leaving the page blank.
+    const list = document.getElementById("passes");
+    if (view === "passes" && list && !(window._passLogList || []).length) {
+      list.innerHTML = `<div class="card"><p class="error" role="alert" style="margin:0;">${escapeHtml(c.passLogLoadFail)}</p></div>`;
     }
   }
   window._passLoadBusy = false;

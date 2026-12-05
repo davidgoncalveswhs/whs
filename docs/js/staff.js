@@ -134,12 +134,12 @@ function paintAuditLog(message) {
     return;
   }
   const rows = entries.map((entry) => {
-    const when = entry.when ? new Date(entry.when).toLocaleString(lang === "es" ? "es-US" : "en-US") : "";
+    const when = entry.when ? new Date(entry.when).toLocaleString(lang === "es" ? "es-US" : "en-US", { dateStyle: "medium", timeStyle: "short" }) : "";
     const ids = entry.passIDs.split(",").map((id) => id.trim()).filter(Boolean);
     const shownIDs = ids.slice(0, 3).map((id) => id.slice(0, 8)).join(", ") + (ids.length > 3 ? ` +${ids.length - 3}` : "");
     const appleID = entry.who ? `${c.auditAppleID} …${entry.who.slice(-8)}` : "";
-    return `<div class="card wide" style="padding:12px 16px;">
-        <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+    return `<div class="card wide" style="padding:12px 16px;margin-top:8px;">
+        <div style="display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;">
           <b>${escapeHtml(auditActionLabel(entry.action))}</b>
           <span class="muted">${escapeHtml(when)}</span>
         </div>
@@ -703,7 +703,7 @@ async function staffRegisterAction() {
     return;
   }
   // A wrong name can't be corrected later without the student and a new code, so it is read back.
-  if (!window.confirm(c.staffRegConfirm(value("regStudentID"), addrCleanName(value("regStudentName"))))) return;
+  if (!(await askSheet(c.staffRegConfirmTitle, c.staffRegConfirm(value("regStudentID"), addrCleanName(value("regStudentName"))), c.staffRegButton))) return;
   // Opened now, while this is still the click, in case Apple has to be asked again.
   const renewWindow = window._appleReady && !window._appleNeedsRenew ? null : window.open("", "whsAppleRenew", "width=640,height=720");
   window._staffRegBusy = true;

@@ -20,6 +20,19 @@ window.runWhsChecks = async function runWhsChecks() {
   try {
     check(getComputedStyle(document.documentElement).display !== "none", "page shows when it is the top window");
 
+    // Questions are asked in the site's own sheet: yes, cancel, and closing the sheet all answer.
+    {
+      const asking = askSheet("Title <b>", "Line one\nLine two", "Yes");
+      check(!sheet.classList.contains("hidden") && sheetCard.textContent.includes("Title <b>") && !sheetCard.querySelector("b b"), "a question opens in the sheet and its text is shown as plain text");
+      document.getElementById("askYes").click();
+      check(await asking === true && sheet.classList.contains("hidden"), "choosing the action answers yes and closes the sheet");
+      const refused = askSheet("T", "B", "Yes");
+      document.getElementById("askNo").click();
+      const closed = askSheet("T", "B", "Yes");
+      closeSheet();
+      check(await refused === false && await closed === false && !window._askAnswer, "cancel, or closing the sheet, answers no");
+    }
+
     // Every screen opens for every role, and staff screens stay closed to students.
     const screens = ["home", "news", "lunch", "contacts", "more", "swipe", "classes", "mypasses", "passes", "issuepass", "register", "posts", "audit"];
     for (const role of ["student", "teacher", "administrator"]) {
@@ -388,7 +401,7 @@ window.runWhsChecks = async function runWhsChecks() {
       // The button itself, start to finish, as a teacher on the website would use it.
       stub("ensureSavedStaffSession", async () => true);
       const asked = [];
-      stub("confirm", (text) => { asked.push(text); return true; });
+      stub("askSheet", async (title, text) => { asked.push(text); return true; });
       const appleWas = [window._appleReady, window._appleNeedsRenew];
       window._appleReady = true; window._appleNeedsRenew = false;
       document.getElementById("staffRegisterId").click(); await sleep(60);
