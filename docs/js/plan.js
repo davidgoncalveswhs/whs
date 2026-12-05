@@ -6,18 +6,19 @@
 //   profile needs Sign in with Apple, with the same Apple Account as the iPhone.
 // - A student who uses only this website: everything stays in this browser and is never uploaded.
 // Locker combinations are never part of any of it.
-const PLAN_LIMITS = { credits: 12, steps: 16, courses: 24, events: 120, line: 120, note: 2000, id: 40 };
+// Sizes, credit areas and capstone steps come from js/shared.js, which is written from the same
+// file as the app's copy, so the two can't drift apart.
+const PLAN_LIMITS = WHS_SHARED.planLimits;
 const PLAN_CREDIT_KEYS = {
   humanities: "creditHumanities", stem: "creditSTEM", peHealth: "creditPEHealth", worldLanguage: "creditWorldLanguage",
   personalFinance: "creditPersonalFinance", capstone: "creditCapstone", electives: "creditElectives"
 };
-// The same areas, amounts and steps as the app (SchoolLifeCatalog).
-const PLAN_CREDIT_AREAS = [["humanities", 9], ["stem", 9], ["peHealth", 2], ["worldLanguage", 2], ["personalFinance", 0.5], ["capstone", 1], ["electives", 2.5]];
-const PLAN_CREDITS_REQUIRED = 26;
-const PLAN_CAPSTONE_STEPS = ["topic", "mentor", "proposal", "research", "product", "checkin", "presentation", "reflection"];
+const PLAN_CREDIT_AREAS = WHS_SHARED.creditAreas.map((area) => [area.id, area.required]);
+const PLAN_CREDITS_REQUIRED = WHS_SHARED.creditsRequired;
+const PLAN_CAPSTONE_STEPS = WHS_SHARED.capstoneSteps;
 const PLAN_VIEWS = ["credits", "capstone", "nextyear", "locker", "myagenda"];
 const PLAN_HUB = "planning";
-const PLAN_EDITS_FIELD = "planEdits";
+const PLAN_EDITS_FIELD = WHS_SHARED.editsField;
 const PLAN_KEPT_FIELDS = ["planAgendaTitle", "planAgendaDay", "planAgendaDetails", "planCourseQuery"];
 const PLAN_DEPARTMENTS = ["english", "math", "science", "socialStudies", "worldLanguage", "cte", "art", "music", "peHealth", "mll", "unified", "additional"];
 const PLAN_LEVEL_KEYS = { CP: "levelCP", H: "levelHonors", AP: "levelAP", ECE: "levelECE" };
@@ -78,8 +79,36 @@ function parsePlan(raw) {
 
 // ---- Edits: the small list of changes a paired student's browser sends to the app ----
 // { credits: {id: earned}, capstone: {done: {id: bool}, notes: {id: text}}, locker: {number, gym, chromebook},
-//   agenda: {add: [{id, title, details, day}], remove: [id]}, nextYear: [course] }
+//   agenda: {add: [{id, title, details, day}], remove: [id]}, nextYear: [course],
+//   times: {"credits.stem": ms, "capstone.done.topic": ms, "locker.gym": ms, "nextYear": ms},
+//   quiz: [{id, classID, listID, listName, folderName, correct, total, at}] }
 // Every value is the new value itself (not "add one"), so applying the same edits twice changes nothing.
+// `times` says when each detail was changed here, so the app can keep whichever change is newer.
+const PLAN_UUID = /^[0-9A-Fa-f]{8}-([0-9A-Fa-f]{4}-){3}[0-9A-Fa-f]{12}$/;
+function planQuizRow(row) {
+  if (!planIsObject(row) || ![row.id, row.classID, row.listID].every((id) => typeof id === "string" && PLAN_UUID.test(id))) return null;
+  const correct = Number(row.correct), total = Number(row.total), at = Number(row.at);
+  if (!Number.isInteger(correct) || !Number.isInteger(total) || total < 1 || total > 200 || correct < 0 || correct > total) return null;
+  return {
+    id: row.id.toUpperCase(), classID: row.classID.toUpperCase(), listID: row.listID.toUpperCase(),
+    listName: planText(row.listName, PLAN_LIMITS.line), folderName: planText(row.folderName, PLAN_LIMITS.line),
+    correct, total, at: Number.isFinite(at) && at > 0 ? at : 0
+  };
+}
+// The names of the details a patch changes, as the app names them.
+function planPatchFields(patch) {
+  if (!patch) return [];
+  return Object.keys(patch.credits || {}).map((id) => "credits." + id)
+    .concat(Object.keys((patch.capstone && patch.capstone.done) || {}).map((id) => "capstone.done." + id))
+    .concat(Object.keys((patch.capstone && patch.capstone.notes) || {}).map((id) => "capstone.notes." + id))
+    .concat(Object.keys(patch.locker || {}).map((key) => "locker." + key))
+    .concat(patch.nextYear ? ["nextYear"] : []);
+}
+// How many separate changes a patch holds, for "3 changes waiting for your iPhone".
+function planPatchCount(patch) {
+  if (!patch) return 0;
+  return planPatchFields(patch).length + (patch.agenda ? patch.agenda.add.length + patch.agenda.remove.length : 0) + (patch.quiz ? patch.quiz.length : 0);
+}
 function parsePlanPatch(raw) {
   let value = raw;
   if (typeof raw === "string") {
@@ -114,7 +143,21 @@ function parsePlanPatch(raw) {
   if (Array.isArray(value.nextYear)) {
     patch.nextYear = value.nextYear.filter((row) => planIsObject(row) && planText(row.id, PLAN_LIMITS.id) && planText(row.title, PLAN_LIMITS.line)).slice(0, PLAN_LIMITS.courses).map(planCourseRow);
   }
-  return Object.keys(patch).length ? patch : null;
+  if (Array.isArray(value.quiz)) {
+    const quiz = value.quiz.map(planQuizRow).filter(Boolean).slice(-PLAN_LIMITS.quizzes);
+    if (quiz.length) patch.quiz = quiz;
+  }
+  if (!Object.keys(patch).length) return null;
+  if (planIsObject(value.times)) {
+    // Only for details this patch really changes.
+    const times = {};
+    planPatchFields(patch).forEach((field) => {
+      const stamp = Number(value.times[field]);
+      if (Number.isFinite(stamp) && stamp > 0) times[field] = stamp;
+    });
+    if (Object.keys(times).length) patch.times = times;
+  }
+  return patch;
 }
 // Later edits win over earlier ones, field by field.
 function mergePlanPatch(first, second) {
@@ -137,6 +180,11 @@ function mergePlanPatch(first, second) {
     };
   }
   if (b.nextYear || a.nextYear) merged.nextYear = (b.nextYear || a.nextYear).slice();
+  if (a.quiz || b.quiz) {
+    const later = new Set((b.quiz || []).map((row) => row.id));
+    merged.quiz = (a.quiz || []).filter((row) => !later.has(row.id)).concat(b.quiz || []);
+  }
+  if (a.times || b.times) merged.times = Object.assign({}, a.times, b.times);
   return parsePlanPatch(merged);
 }
 // The plan as it reads once the edits are applied. Never changes the plan it was given.
@@ -276,14 +324,34 @@ function planEdit(patch, soft) {
     profile.plan = applyPlanPatch(guestPlan(), clean);
     storeProfile();
   } else {
-    window._planPatch = mergePlanPatch(window._planPatch, clean);
-    window._planUnsent = mergePlanPatch(window._planUnsent, clean);
-    window._planDirty = true;
-    setPlanStatus("saving");
-    clearTimeout(window._planSaveTimer);
-    window._planSaveTimer = setTimeout(() => { savePlanPatch(); }, 1200);
+    // When each detail was changed, so the app can keep whichever change is newer: this one or one made on the phone.
+    const now = Date.now();
+    clean.times = {};
+    planPatchFields(clean).forEach((field) => { clean.times[field] = now; });
+    queuePlanPatch(clean);
   }
   if (!soft) renderPlan();
+  refreshPlanLines();
+  return true;
+}
+function queuePlanPatch(clean) {
+  window._planPatch = mergePlanPatch(window._planPatch, clean);
+  window._planUnsent = mergePlanPatch(window._planUnsent, clean);
+  window._planDirty = true;
+  setPlanStatus("saving");
+  clearTimeout(window._planSaveTimer);
+  window._planSaveTimer = setTimeout(() => { savePlanPatch(); }, 1200);
+}
+// A vocabulary quiz finished here joins the quiz history in the app. True when it will be sent.
+function planQuizGoesToApp() {
+  const source = window._quizSource;
+  return !!source && isPairedStudent() && !!ckWebAuthToken() && !!planQuizRow(Object.assign({ id: "00000000-0000-0000-0000-000000000000", correct: 0, total: 1 }, source));
+}
+function planSendQuiz(correct, total) {
+  if (!planQuizGoesToApp()) return false;
+  const row = planQuizRow(Object.assign({}, window._quizSource, { id: planNewId(), correct, total, at: Date.now() }));
+  if (!row) return false;
+  queuePlanPatch({ quiz: [row] });
   refreshPlanLines();
   return true;
 }
@@ -427,25 +495,103 @@ function planHomeTile() {
   if (!canSeePlan()) return "";
   return `<button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><div><div class="t">${t().morePlanning}</div><div class="s" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
 }
+// "today at 3:10 PM", or the date and time when it was another day.
+function planWhen(ms) {
+  const date = new Date(ms), now = new Date();
+  const locale = lang === "es" ? "es-US" : "en-US";
+  const time = date.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
+  if (date.toDateString() === now.toDateString()) return t().planTodayAt(time);
+  return t().planDayAt(date.toLocaleDateString(locale, { month: "long", day: "numeric" }), time);
+}
+// For a paired student: how fresh the phone's details are, and what is still on its way to the phone.
+function planSyncLine() {
+  if (!isPairedStudent()) return "";
+  const c = t();
+  const sentAt = Number(window._study && window._study.sentAt) || 0;
+  const waiting = planPatchCount(window._planPatch);
+  return [sentAt && planState() ? c.planFromPhone(planWhen(sentAt)) : "", waiting ? c.planWaitingForPhone(waiting) : ""].filter(Boolean).join(" ");
+}
 function planHubPage() {
   const c = t();
   const titles = { credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda };
-  return `${backBar("home")}<div class="dash">` + PLAN_VIEWS.map((id) =>
-    `<button class="card action wide" type="button" data-go="${id}"><div class="row-item"><div><div class="t">${titles[id]}</div><div class="s note" data-plan-line="${id}">${escapeHtml(planCardLine(id))}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`).join("") + `</div>`;
+  return `${backBar("home")}<div class="dash">${planCarryCard()}` + PLAN_VIEWS.map((id) =>
+    `<button class="card action wide" type="button" data-go="${id}"><div class="row-item"><div><div class="t">${titles[id]}</div><div class="s note" data-plan-line="${id}">${escapeHtml(planCardLine(id))}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`).join("") +
+    `<p class="muted plan-foot" data-plan-line="sync" role="status">${escapeHtml(planSyncLine())}</p></div>`;
 }
 function refreshPlanLines() {
   document.querySelectorAll("[data-plan-line]").forEach((node) => {
     const id = node.getAttribute("data-plan-line");
-    node.textContent = id === "hub" ? planHubLine() : planCardLine(id);
+    node.textContent = id === "hub" ? planHubLine() : id === "sync" ? planSyncLine() : planCardLine(id);
   });
+}
+
+// ---- Planning kept from before the student had the app ----
+// A website-only student can ask, when deleting their browser profile, to keep their planning in
+// this browser. Once they sign in with the app's code, it can be sent to the iPhone as ordinary edits.
+const PLAN_CARRY_KEY = "whsPlanCarry";
+const PLAN_CARRY_DAYS = 30;
+function planHasContent(plan) {
+  return !!plan && (planCreditsEarned(plan) > 0 || plan.capstone.done.length > 0 || Object.keys(plan.capstone.notes).length > 0
+    || plan.nextYear.length > 0 || !!(plan.locker.number || plan.locker.gym || plan.locker.chromebook) || plan.agenda.length > 0);
+}
+function keepPlanForApp() {
+  const plan = isGuestStudent() ? guestPlan() : null;
+  if (!planHasContent(plan)) return false;
+  try { localStorage.setItem(PLAN_CARRY_KEY, JSON.stringify({ at: Date.now(), plan })); } catch (_) { return false; }
+  return true;
+}
+function carriedPlan() {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(PLAN_CARRY_KEY) || "null"); } catch (_) {}
+  if (!planIsObject(kept)) return null;
+  const plan = parsePlan(kept.plan);
+  if (!planHasContent(plan) || !(Date.now() - Number(kept.at) < PLAN_CARRY_DAYS * 86400000)) {
+    dropCarriedPlan();
+    return null;
+  }
+  return plan;
+}
+function dropCarriedPlan() {
+  try { localStorage.removeItem(PLAN_CARRY_KEY); } catch (_) {}
+}
+function carriedPlanPatch(plan) {
+  const patch = { credits: {}, capstone: { done: {}, notes: {} }, locker: {}, agenda: { add: [], remove: [] } };
+  plan.credits.forEach((row) => { if (row.earned > 0) patch.credits[row.id] = row.earned; });
+  plan.capstone.done.forEach((step) => { patch.capstone.done[step] = true; });
+  Object.keys(plan.capstone.notes).forEach((step) => { patch.capstone.notes[step] = plan.capstone.notes[step]; });
+  ["number", "gym", "chromebook"].forEach((key) => { if (plan.locker[key]) patch.locker[key] = plan.locker[key]; });
+  patch.agenda.add = plan.agenda.map((row) => Object.assign({}, row, { id: PLAN_UUID.test(row.id) ? row.id.toUpperCase() : planNewId() }));
+  if (plan.nextYear.length) patch.nextYear = plan.nextYear.filter((row) => row.id);
+  return parsePlanPatch(patch);
+}
+function planCarryCard() {
+  if (!isPairedStudent()) return "";
+  const plan = carriedPlan();
+  if (!plan) return "";
+  const c = t();
+  const parts = [
+    planCreditsEarned(plan) > 0 ? c.carryCredits(planCredits(planCreditsEarned(plan))) : "",
+    plan.capstone.done.length || Object.keys(plan.capstone.notes).length ? c.carryCapstone(plan.capstone.done.length) : "",
+    plan.nextYear.length ? c.carryCourses(plan.nextYear.length) : "",
+    plan.locker.number || plan.locker.gym || plan.locker.chromebook ? c.carryLocker : "",
+    plan.agenda.length ? c.carryDates(plan.agenda.length) : ""
+  ].filter(Boolean).join(" · ");
+  const action = !planState() ? `<p class="muted" style="margin:0 0 12px;">${c.planNotHere}</p>`
+    : planNeedsApple() ? `<p class="muted" style="margin:0 0 12px;">${c.planAppleBody}</p><button type="button" class="primary" data-plan-act="apple" data-fk="apple">${c.appleStepTitle}</button>`
+    : `<button type="button" class="primary" data-plan-act="carrySend" data-fk="carry-send">${c.carrySend}</button>`;
+  return `<div class="card wide" id="planCarry"><div class="t">${c.carryTitle}</div>
+    <p class="muted" style="margin:6px 0 4px;">${c.carryBody}</p><p class="s" style="margin:0 0 12px;">${escapeHtml(parts)}</p>
+    ${action}<button type="button" class="ghost" data-plan-act="carryDrop" data-fk="carry-drop" style="width:100%;margin-top:8px;">${c.carryDrop}</button></div>`;
 }
 
 // What every page says under its content: where this lives and how changes travel.
 function planFootNote() {
   const c = t();
   if (isGuestStudent()) return c.planStaysHere;
-  if (planNeedsApple()) return c.planChangeInApp;
-  return c.planSyncNote;
+  const sentAt = Number(window._study && window._study.sentAt) || 0;
+  const fresh = sentAt ? " " + c.planFromPhone(planWhen(sentAt)) : "";
+  if (planNeedsApple()) return c.planChangeInApp + fresh;
+  return c.planSyncNote + fresh;
 }
 function planAppleCard() {
   if (!planNeedsApple()) return "";
@@ -455,9 +601,20 @@ function planAppleCard() {
 function planPage(body, footer) {
   return `${backBar(PLAN_HUB)}<div class="dash">${body}${planAppleCard()}<p class="muted plan-foot">${footer ? footer + " " : ""}${planFootNote()}</p></div>`;
 }
+// On an iPhone or iPad, "open the app" is a button that opens it at the right screen.
+const PLAN_APP_ROUTES = { credits: "credits", capstone: "capstone", nextyear: "next-year", locker: "locker", myagenda: "agenda", planning: "home", classes: "classes" };
+function onAppleTouchDevice() {
+  const nav = window.navigator || {};
+  return /iPhone|iPad|iPod/.test(nav.userAgent || "") || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
+}
+function openAppButton(where) {
+  const route = PLAN_APP_ROUTES[where];
+  if (!route || !isPairedStudent() || !onAppleTouchDevice()) return "";
+  return `<a class="primary open-app" href="whs://${route}" data-fk="open-app">${t().openWhsApp}</a>`;
+}
 function planWaiting() {
   const c = t();
-  return `${backBar(PLAN_HUB)}<div class="dash">${emptyNote(c.planNotHereTitle, c.planNotHere)}</div>`;
+  return `${backBar(PLAN_HUB)}<div class="dash">${emptyNote(c.planNotHereTitle, c.planNotHere)}${openAppButton(view)}</div>`;
 }
 
 // ---- Pages ----
@@ -695,6 +852,19 @@ function planClick(target) {
   const id = target.getAttribute("data-id") || "";
   const plan = planState();
   if (act === "apple") { planAppleAction(); return; }
+  if (act === "carryDrop") {
+    dropCarriedPlan();
+    renderPlan();
+    return;
+  }
+  if (act === "carrySend") {
+    const kept = carriedPlan();
+    const patch = kept && carriedPlanPatch(kept);
+    // Sent like any other change made here; the copy in this browser goes once it is on its way.
+    if (patch && planEdit(patch)) dropCarriedPlan();
+    renderPlan();
+    return;
+  }
   if (act === "undo") {
     const offered = window._planUndo;
     dropPlanUndo();

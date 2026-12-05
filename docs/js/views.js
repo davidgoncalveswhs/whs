@@ -408,7 +408,9 @@ function parseStudy(raw) {
       classes: Array.isArray(parsed.classes) ? parsed.classes : [],
       spanish: parsed.spanish && typeof parsed.spanish === "object" ? parsed.spanish : {},
       english: parsed.english && typeof parsed.english === "object" ? parsed.english : {},
-      plan: parsePlan(parsed.plan)
+      plan: parsePlan(parsed.plan),
+      // When the phone sent it (milliseconds since 1970); nothing later than now is believed.
+      sentAt: Number.isFinite(Number(parsed.sentAt)) && Number(parsed.sentAt) > 0 ? Math.min(Number(parsed.sentAt), Date.now()) : 0
     };
   } catch (_) {
     return { classes: [], spanish: {}, english: {} };
@@ -663,7 +665,7 @@ function renderStudy() {
   const mode = window._studyMode || {};
   document.body.classList.toggle("ql-open", mode.type === "learn");
   if (mode.type === "phone") {
-    node.innerHTML = `${back}<div class="card wide"><p class="muted" style="margin:0;">${c.openOnPhone}</p></div>`;
+    node.innerHTML = `${back}<div class="card wide"><p class="muted" style="margin:0;">${c.openOnPhone}</p></div>${openAppButton("classes")}`;
     return;
   }
   if (mode.type === "folder") {
@@ -738,11 +740,13 @@ function renderQuiz(node, back, pairs) {
     if (!quiz.saved) {
       quiz.saved = true;
       recordQuizAttempt(quiz.correct, quiz.order.length);
+      quiz.sentToApp = planSendQuiz(quiz.correct, quiz.order.length);
     }
     const earlier = quizHistory().slice(0, -1).slice(-5).reverse();
     node.innerHTML = `${back}<div class="card wide"><div class="t">${c.quizDone}</div><div class="s">${c.correct}: ${quiz.correct} / ${quiz.order.length}</div>
       <button class="primary" type="button" data-action="startQuiz">${c.quizAgain}</button></div>
-      ${earlier.length ? `<p class="section">${c.quizEarlier}</p><div class="card wide date-list">${earlier.map((attempt) => `<div class="date-row gpa-row"><div class="s">${escapeHtml(new Date(attempt.at).toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "long", day: "numeric" }))}</div><span class="gpa-grade-shown">${attempt.correct} / ${attempt.total}</span></div>`).join("")}</div><p class="muted plan-foot">${c.quizHistoryNote}</p>` : ""}`;
+      ${earlier.length ? `<p class="section">${c.quizEarlier}</p><div class="card wide date-list">${earlier.map((attempt) => `<div class="date-row gpa-row"><div class="s">${escapeHtml(new Date(attempt.at).toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "long", day: "numeric" }))}</div><span class="gpa-grade-shown">${attempt.correct} / ${attempt.total}</span></div>`).join("")}</div>` : ""}
+      <p class="muted plan-foot">${quiz.sentToApp ? c.quizSentToApp : c.quizHistoryNote}</p>`;
     return;
   }
   const current = quiz.order[quiz.index];

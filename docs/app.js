@@ -384,6 +384,13 @@ document.body.addEventListener("click", (event) => {
     if (name === "qlAgain") startLearnQuiz((window._ql && window._ql.setId) || "");
     if (name === "openList") {
       window._studyPairs = pairsFromList(action.dataset.kind || "spanish", action.dataset.folder || "", action.dataset.list || "");
+      // A quiz on one of the app's own word lists can be added to the app's quiz history.
+      window._quizSource = null;
+      if (action.dataset.kind === "englishQuiz") {
+        const folder = notebooksFor(classById(window._classID)).find((item) => item.id === action.dataset.folder);
+        const list = folder && folder.lists.find((item) => item.id === action.dataset.list);
+        if (list) window._quizSource = { classID: String(window._classID || ""), listID: String(list.id || ""), listName: list.name || "", folderName: folder.name || "" };
+      }
       window._cardIndex = 0;
       window._cardFlip = false;
       window._quiz = null;

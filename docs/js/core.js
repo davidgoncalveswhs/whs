@@ -515,6 +515,7 @@ function confirmRemoveProfile() {
   openSheet(`
     <div class="card-title"><b>${c.signOutTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.signOutBody}</p>
+    ${typeof planHasContent === "function" && isGuestStudent() && planHasContent(guestPlan()) ? `<label class="gate-keep" for="keepPlanForApp"><input type="checkbox" id="keepPlanForApp"><span>${c.keepPlanForApp}</span></label>` : ""}
     <p class="error" id="removeProfileError" role="alert"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.signOutCancel}</button>
     <button class="ghost" type="button" id="removeProfileButton" data-action="removeProfile" style="width:100%;margin-top:8px;color:var(--danger);">${c.signOutConfirm}</button>`);
@@ -542,10 +543,13 @@ async function removeChromebookProfile() {
   const c = t();
   const button = document.getElementById("removeProfileButton");
   const err = document.getElementById("removeProfileError");
+  const keepPlan = !!(document.getElementById("keepPlanForApp") || {}).checked;
   if (button) button.disabled = true;
   let result = "failed";
   try { result = await eraseOwnedProfileRecords(person); } catch (_) {}
   if (result === true || result === "partial") {
+    // Only when asked: the planning stays in this browser so it can be sent to the WHS app later.
+    if (keepPlan) keepPlanForApp();
     closeSheet();
     forgetLocalProfile();
     showGate();

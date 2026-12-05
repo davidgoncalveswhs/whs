@@ -13,6 +13,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const site = mkdtempSync(path.join(os.tmpdir(), "whs-site-"));
 cpSync(path.resolve(here, "../../docs"), site, { recursive: true });
 cpSync(path.join(here, "checks.js"), path.join(site, "__whs-checks.js"));
+// One thing the app locked and one thing the website locked, shared with the app's own tests.
+cpSync(path.join(here, "shared-examples.json"), path.join(site, "__whs-examples.json"));
 const port = 8790;
 const server = spawn("python3", ["-m", "http.server", String(port), "--bind", "127.0.0.1", "--directory", site], { stdio: "ignore" });
 const stop = () => {
