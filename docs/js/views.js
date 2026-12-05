@@ -119,6 +119,7 @@ function renderMore() {
       ${staffWait}
       ${adminTools}
       ${guestWebCodeCard() ? `<p class="section">${c.morePasses}</p>${guestWebCodeCard()}` : ""}
+      ${planSection()}
       ${schoolSection()}
       <p class="section">${c.moreDevice}</p>
       ${isGuest() ? guestHomeCard().replace('class="card action"', 'class="card action wide"') : ""}
@@ -383,7 +384,8 @@ function parseStudy(raw) {
     return {
       classes: Array.isArray(parsed.classes) ? parsed.classes : [],
       spanish: parsed.spanish && typeof parsed.spanish === "object" ? parsed.spanish : {},
-      english: parsed.english && typeof parsed.english === "object" ? parsed.english : {}
+      english: parsed.english && typeof parsed.english === "object" ? parsed.english : {},
+      plan: parsePlan(parsed.plan)
     };
   } catch (_) {
     return { classes: [], spanish: {}, english: {} };
@@ -865,6 +867,8 @@ async function loadStudy() {
     if (view === "class") renderClassDetail();
     if (view === "study") renderStudy();
     if (view === "gpa") renderGpa();
+    renderPlan();
+    refreshPlanLines();
   } catch (error) {
     const node = document.getElementById("view-classes");
     if (node && view === "classes") node.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
