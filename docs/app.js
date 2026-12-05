@@ -133,7 +133,7 @@ async function loadPasses() {
   // Built once, and again when the language has changed since.
   if (!document.getElementById("passes") || node.dataset.lang !== lang) {
     node.dataset.lang = lang;
-    node.innerHTML = `<div class="toolbar" style="display:flex;gap:8px;flex-wrap:wrap;"><button class="ghost" type="button" data-view="more">${c.back}</button>${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass">${c.issuePass}</button>` : ""}<button class="ghost" type="button" id="refreshPasses">${c.refresh}</button></div><input class="search" id="passQuery" aria-label="${escapeHtml(c.passSearch)}" placeholder="${c.passSearch}" value="${escapeHtml(query)}"><div id="passes"></div>`;
+    node.innerHTML = `<div class="toolbar"><button class="ghost" type="button" data-view="${cameFrom("passes", "more")}">${c.back}</button>${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass">${c.issuePass}</button>` : ""}<button class="ghost" type="button" id="refreshPasses">${c.refresh}</button></div><input class="search" id="passQuery" aria-label="${escapeHtml(c.passSearch)}" placeholder="${c.passSearch}" value="${escapeHtml(query)}"><div id="passes"><p class="muted">${c.loadingShort}</p></div>`;
   }
   if (window._passLogList && window._passLogList.length) paintPassLog();
   if (!(await ensureCloud())) {
@@ -195,7 +195,30 @@ function returnToCodeGate() {
   signOutThisDevice("");
 }
 
+// Says "Copied" on a copy button for a moment, then puts its own words back.
+function flashCopied(button) {
+  if (!button || button.dataset.copied) return;
+  const words = button.textContent;
+  button.dataset.copied = "1";
+  button.textContent = t().webCodeCopied;
+  setTimeout(() => {
+    if (!document.contains(button)) return;
+    button.textContent = words;
+    delete button.dataset.copied;
+  }, 2000);
+}
 async function enterWithCode() {
+  // One look-up at a time, however many times the button or Return is pressed.
+  if (window._enterBusy) return;
+  window._enterBusy = true;
+  const button = document.getElementById("enterSite");
+  if (button) button.disabled = true;
+  try { await enterWithCodeNow(); } finally {
+    window._enterBusy = false;
+    if (button) button.disabled = false;
+  }
+}
+async function enterWithCodeNow() {
   gateError.textContent = "";
   const key = normalizeCode(webCode.value);
   if (key.length < 8) {
@@ -237,7 +260,7 @@ async function enterWithCode() {
     showGate();
     show("home");
   } catch (error) {
-    gateError.textContent = error.message || t().gateFail;
+    gateError.textContent = t().loadFail;
   }
 }
 
@@ -262,7 +285,7 @@ document.body.addEventListener("click", (event) => {
     const name = action.dataset.action;
     if (name === "copyStaffId") {
       const id = (document.getElementById("staffCloudId") || {}).textContent || window._ckUserRecordName || "";
-      if (id && navigator.clipboard) navigator.clipboard.writeText(id).catch(() => {});
+      if (id && navigator.clipboard) navigator.clipboard.writeText(id).then(() => flashCopied(action)).catch(() => {});
       return;
     }
     if (name === "guestSetup") {
@@ -316,13 +339,8 @@ document.body.addEventListener("click", (event) => {
       if (!profile || isKeyHandle(profile.key)) return;
       const formatted = formatWebKey(profile.key);
       const button = document.getElementById("copyWebCode");
-      const done = () => {
-        if (button) button.textContent = t().webCodeCopied;
-      };
       if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(formatted).then(done).catch(done);
-      } else {
-        done();
+        navigator.clipboard.writeText(formatted).then(() => flashCopied(button)).catch(() => {});
       }
     }
     if (name === "pickSwipe") {
@@ -496,7 +514,11 @@ document.body.addEventListener("keydown", (event) => {
     event.preventDefault();
     enterGuest();
   }
-  if (event.key === "Escape") closeSheet();
+  if (event.key === "Escape") {
+    // The full-screen practice closes first when it is what is showing.
+    const quit = sheet.classList.contains("hidden") && document.querySelector('.ql [data-action="qlClose"]');
+    if (quit) quit.click(); else closeSheet();
+  }
 });
 sheet.addEventListener("click", (event) => {
   if (event.target === sheet) closeSheet();

@@ -84,7 +84,7 @@ function renderDates() {
   const node = document.getElementById("view-dates");
   if (!node) return;
   const { upcoming, past } = schoolDatesSplit();
-  node.innerHTML = `${backBar("more")}
+  node.innerHTML = `${backBar(cameFrom("dates", "more"))}
     <div class="dash">
       <div class="card wide date-list">${upcoming.length ? schoolDateRows(upcoming) : `<p class="muted" style="margin:0;">${c.datesNoneLeft}</p>`}</div>
       ${past.length ? `<p class="section">${c.datesEarlier}</p><div class="card wide date-list past">${schoolDateRows(past)}</div>` : ""}

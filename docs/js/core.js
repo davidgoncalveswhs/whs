@@ -483,10 +483,19 @@ function closeSheet() {
   if (!gateWantsAppleAuth()) parkCkAuth();
   sheet.classList.add("hidden");
   sheetCard.innerHTML = "";
+  sheetFocusBack();
+}
+// Focus goes into a sheet when it opens and back to where it was when the sheet closes.
+function sheetFocusBack() {
+  const back = window._sheetReturn;
+  window._sheetReturn = null;
+  if (back && document.contains(back) && typeof back.focus === "function") back.focus();
 }
 function openSheet(html) {
+  if (sheet.classList.contains("hidden")) window._sheetReturn = document.activeElement;
   sheetCard.innerHTML = html;
   sheet.classList.remove("hidden");
+  sheetCard.focus();
 }
 // Asks a yes-or-no question in the site's own sheet and resolves true or false. The answer comes
 // from a click, so a window opened straight afterwards still counts as opened by that click.
@@ -498,13 +507,14 @@ function askSheet(title, body, yesLabel) {
       window._askAnswer = null;
       sheet.classList.add("hidden");
       sheetCard.innerHTML = "";
+      sheetFocusBack();
       resolve(answer);
     };
     openSheet(`
       <div class="card-title"><b>${escapeHtml(title)}</b></div>
       <p class="muted" style="white-space:pre-line;">${escapeHtml(body)}</p>
       <button class="primary" type="button" id="askYes">${escapeHtml(yesLabel)}</button>
-      <button class="ghost" type="button" id="askNo" style="width:100%;margin-top:8px;">${escapeHtml(c.cancel)}</button>`);
+      <button class="ghost stack" type="button" id="askNo">${escapeHtml(c.cancel)}</button>`);
     document.getElementById("askYes").addEventListener("click", () => window._askAnswer && window._askAnswer(true));
     document.getElementById("askNo").addEventListener("click", () => window._askAnswer && window._askAnswer(false));
     document.getElementById("askNo").focus();
@@ -518,7 +528,7 @@ function confirmRemoveProfile() {
     ${typeof planHasContent === "function" && isGuestStudent() && planHasContent(guestPlan()) ? `<label class="gate-keep" for="keepPlanForApp"><input type="checkbox" id="keepPlanForApp"><span>${c.keepPlanForApp}</span></label>` : ""}
     <p class="error" id="removeProfileError" role="alert"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.signOutCancel}</button>
-    <button class="ghost" type="button" id="removeProfileButton" data-action="removeProfile" style="width:100%;margin-top:8px;color:var(--danger);">${c.signOutConfirm}</button>`);
+    <button class="ghost stack danger" type="button" id="removeProfileButton" data-action="removeProfile">${c.signOutConfirm}</button>`);
 }
 // Signs out of this device only; the school-site profile stays.
 function confirmSignOutOnly() {
@@ -527,7 +537,7 @@ function confirmSignOutOnly() {
     <div class="card-title"><b>${c.signOutOnlyTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.signOutOnlyBody}</p>
     <button class="primary" type="button" data-action="signOutOnly">${c.signOutOnlyConfirm}</button>
-    <button class="ghost" type="button" data-action="closeSheet" style="width:100%;margin-top:8px;">${c.signOutCancel}</button>`);
+    <button class="ghost stack" type="button" data-action="closeSheet">${c.cancel}</button>`);
 }
 function signOutThisDevice(message) {
   closeSheet();

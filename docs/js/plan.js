@@ -295,6 +295,19 @@ function paintPlanNotice() {
   const button = document.getElementById("planUndoBtn");
   button.textContent = undo ? t().planUndo : "";
   button.classList.toggle("hidden", !undo);
+  // A change that could not be sent can be tried again, or the notice put away (it is still sent later).
+  const retry = document.getElementById("planRetryBtn");
+  const close = document.getElementById("planNoticeClose");
+  const canRetry = failed && !undo && window._planStatus === "failed";
+  if (retry) {
+    retry.textContent = canRetry ? t().tryAgain : "";
+    retry.classList.toggle("hidden", !canRetry);
+  }
+  if (close) {
+    close.setAttribute("aria-label", t().close);
+    close.classList.toggle("hidden", !(failed && !undo));
+  }
+  node.classList.toggle("error-state", failed && !undo);
   node.classList.toggle("hidden", !(text || undo));
 }
 // Remembers how to put back what was just removed, for a few seconds.
@@ -487,13 +500,12 @@ function planHubLine() {
 function planSection() {
   if (!canSeePlan()) return "";
   const c = t();
-  return `<p class="section">${c.morePlanning}</p>
-    <button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><div><div class="t">${c.morePlanning}</div><div class="s note" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
+  return `<button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><div><div class="t">${c.morePlanning}</div><div class="s note" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
 }
 // The way in from Home.
 function planHomeTile() {
   if (!canSeePlan()) return "";
-  return `<button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><div><div class="t">${t().morePlanning}</div><div class="s" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
+  return `<button class="card action wide" type="button" data-go="${PLAN_HUB}"><div class="row-item"><span class="plate" aria-hidden="true"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5l1.6 1.6L8.5 5"/><path d="M4 12.5l1.6 1.6L8.5 11"/><path d="M4 18.5l1.6 1.6L8.5 17"/><path d="M12 7h8M12 13h8M12 19h8"/></svg></span><div><div class="t">${t().morePlanning}</div><div class="s" data-plan-line="hub">${escapeHtml(planHubLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
 }
 // "today at 3:10 PM", or the date and time when it was another day.
 function planWhen(ms) {
@@ -514,7 +526,7 @@ function planSyncLine() {
 function planHubPage() {
   const c = t();
   const titles = { credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda };
-  return `${backBar("home")}<div class="dash">${planCarryCard()}` + PLAN_VIEWS.map((id) =>
+  return `${backBar(cameFrom("planning", "home"))}<div class="dash">${planCarryCard()}` + PLAN_VIEWS.map((id) =>
     `<button class="card action wide" type="button" data-go="${id}"><div class="row-item"><div><div class="t">${titles[id]}</div><div class="s note" data-plan-line="${id}">${escapeHtml(planCardLine(id))}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`).join("") +
     `<p class="muted plan-foot" data-plan-line="sync" role="status">${escapeHtml(planSyncLine())}</p></div>`;
 }
@@ -581,7 +593,7 @@ function planCarryCard() {
     : `<button type="button" class="primary" data-plan-act="carrySend" data-fk="carry-send">${c.carrySend}</button>`;
   return `<div class="card wide" id="planCarry"><div class="t">${c.carryTitle}</div>
     <p class="muted" style="margin:6px 0 4px;">${c.carryBody}</p><p class="s" style="margin:0 0 12px;">${escapeHtml(parts)}</p>
-    ${action}<button type="button" class="ghost" data-plan-act="carryDrop" data-fk="carry-drop" style="width:100%;margin-top:8px;">${c.carryDrop}</button></div>`;
+    ${action}<button type="button" class="ghost stack danger" data-plan-act="carryDrop" data-fk="carry-drop">${c.carryDrop}</button></div>`;
 }
 
 // What every page says under its content: where this lives and how changes travel.
@@ -602,7 +614,7 @@ function planPage(body, footer) {
   return `${backBar(PLAN_HUB)}<div class="dash">${body}${planAppleCard()}<p class="muted plan-foot">${footer ? footer + " " : ""}${planFootNote()}</p></div>`;
 }
 // On an iPhone or iPad, "open the app" is a button that opens it at the right screen.
-const PLAN_APP_ROUTES = { credits: "credits", capstone: "capstone", nextyear: "next-year", locker: "locker", myagenda: "agenda", planning: "home", classes: "classes" };
+const PLAN_APP_ROUTES = { swipe: "home", credits: "credits", capstone: "capstone", nextyear: "next-year", locker: "locker", myagenda: "agenda", planning: "home", classes: "classes" };
 function onAppleTouchDevice() {
   const nav = window.navigator || {};
   return /iPhone|iPad|iPod/.test(nav.userAgent || "") || (nav.platform === "MacIntel" && nav.maxTouchPoints > 1);
@@ -696,14 +708,14 @@ function nextYearPage(plan) {
     <div class="card wide"><label class="sr-only" for="planCourseQuery">${c.nextYearSearch}</label><input id="planCourseQuery" type="search" placeholder="${escapeHtml(c.nextYearSearch)}" autocomplete="off" data-fk="course-query">
       <p class="error" id="planCourseError" role="alert"></p>
       <div id="planCourseList" class="plan-courses"><p class="muted" style="margin:12px 0 0;">${c.loadingShort}</p></div></div>` : "";
-  return planPage(`<div id="planNextYearTop">${nextYearTop(plan)}</div>${picker}
+  return planPage(`<div id="planNextYearTop" class="dash wide">${nextYearTop(plan)}</div>${picker}
     ${schoolLinkCard(SCHOOL_PROGRAM_URL, c.programOfStudies, c.opensGoogleDoc)}`, c.nextYearFooter);
 }
 function lockerPage(plan) {
   const c = t();
   const any = plan.locker.number || plan.locker.gym || plan.locker.chromebook;
   if (planEditable()) {
-    const field = (key, label, value) => `<label class="plan-field"><span class="t">${label}</span><input type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" data-plan-locker="${key}" data-fk="locker-${key}" value="${escapeHtml(value)}"></label>`;
+    const field = (key, label, value) => `<label class="sheet-field"><span>${label}</span><input type="text" maxlength="40" autocomplete="off" autocapitalize="characters" spellcheck="false" data-plan-locker="${key}" data-fk="locker-${key}" value="${escapeHtml(value)}"></label>`;
     return planPage(`<div class="card wide">
         ${field("number", c.lockerNumber, plan.locker.number)}
         ${field("gym", c.gymLockerNumber, plan.locker.gym)}
@@ -726,14 +738,14 @@ function agendaPage(plan) {
       ${edit && row.id ? `<button type="button" class="ghost plan-small" data-plan-act="agendaRemove" data-id="${escapeHtml(row.id)}" data-fk="agenda-remove-${escapeHtml(row.id)}" aria-label="${escapeHtml(c.planRemoveNamed(row.title))}">${c.planRemove}</button>` : ""}
     </div>`).join("");
   const form = edit ? `<div class="card wide">
-      <div class="t">${c.agendaAddTitle}</div>
-      <label class="plan-field"><span class="s">${c.agendaWhat}</span><input id="planAgendaTitle" type="text" maxlength="${PLAN_LIMITS.line}" autocomplete="off" data-fk="agenda-title"></label>
-      <label class="plan-field"><span class="s">${c.agendaWhen}</span><input id="planAgendaDay" type="date" data-fk="agenda-day"></label>
-      <label class="plan-field"><span class="s">${c.agendaDetails}</span><textarea id="planAgendaDetails" rows="2" maxlength="${PLAN_LIMITS.note}"></textarea></label>
+      <div class="t" style="margin-bottom:12px;">${c.agendaAddTitle}</div>
+      <label class="sheet-field"><span>${c.agendaWhat}</span><input id="planAgendaTitle" type="text" maxlength="${PLAN_LIMITS.line}" autocomplete="off" data-fk="agenda-title"></label>
+      <label class="sheet-field"><span>${c.agendaWhen}</span><input id="planAgendaDay" type="date" data-fk="agenda-day"></label>
+      <label class="sheet-field"><span>${c.agendaDetails}</span><textarea id="planAgendaDetails" rows="2" maxlength="${PLAN_LIMITS.note}"></textarea></label>
       <p class="error" id="planAgendaError" role="alert"></p>
       <button type="button" class="primary" data-plan-act="agendaAdd" data-fk="agenda-add">${c.agendaAdd}</button>
     </div>` : "";
-  return planPage(`${form}${split.upcoming.length ? `<div class="card wide date-list">${rows(split.upcoming)}</div>` : emptyNote(c.agendaNothingAhead, edit ? c.agendaNothingAheadAdd : c.agendaNothingAheadNote)}
+  return planPage(`${form}<p class="section">${c.agendaUpcoming}</p>${split.upcoming.length ? `<div class="card wide date-list">${rows(split.upcoming)}</div>` : emptyNote(c.agendaNothingAhead, edit ? c.agendaNothingAheadAdd : c.agendaNothingAheadNote)}
     ${split.earlier.length ? `<p class="section">${c.agendaEarlier}</p><div class="card wide date-list past">${rows(split.earlier)}</div>` : ""}
     <button class="card action wide" type="button" data-go="dates"><div class="row-item"><div><div class="t">${c.importantDates}</div><div class="s note">${c.agendaSchoolDatesNote}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`, isGuestStudent() ? "" : c.agendaFooter);
 }
@@ -852,9 +864,14 @@ function planClick(target) {
   const id = target.getAttribute("data-id") || "";
   const plan = planState();
   if (act === "apple") { planAppleAction(); return; }
+  if (act === "retry") { flushPlanEdits(); return; }
+  if (act === "dismiss") { setPlanStatus(""); return; }
   if (act === "carryDrop") {
-    dropCarriedPlan();
-    renderPlan();
+    askSheet(t().carryDropTitle, t().carryDropBody, t().carryDrop).then((yes) => {
+      if (!yes) return;
+      dropCarriedPlan();
+      renderPlan();
+    });
     return;
   }
   if (act === "carrySend") {

@@ -43,14 +43,10 @@ function renderAuditLog() {
   const c = t();
   const node = document.getElementById("view-audit");
   if (!node) return;
-  node.innerHTML = `${backBar("more")}
-    <div class="card wide">
-      <p class="muted" style="margin:6px 0 10px;">${escapeHtml(c.auditIntro)}</p>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <button class="ghost" type="button" data-action="auditRefresh">${escapeHtml(c.refresh)}</button>
-      </div>
-      <input class="search" id="auditQuery" aria-label="${escapeHtml(c.auditSearch)}" placeholder="${escapeHtml(c.auditSearch)}" autocomplete="off" spellcheck="false">
-    </div>
+  // Laid out like the pass log: Back and Refresh together, then the search box, then the list.
+  node.innerHTML = `<div class="toolbar"><button class="ghost" type="button" data-view="more">${escapeHtml(c.back)}</button><button class="ghost" type="button" data-action="auditRefresh">${escapeHtml(c.refresh)}</button></div>
+    <input class="search" id="auditQuery" aria-label="${escapeHtml(c.auditSearch)}" placeholder="${escapeHtml(c.auditSearch)}" autocomplete="off" spellcheck="false">
+    <p class="muted plan-foot" style="margin-bottom:14px;">${escapeHtml(c.auditIntro)}</p>
     <div id="auditList"><p class="muted">${escapeHtml(c.auditLoading)}</p></div>`;
   auditLog("view_audit");
   loadAuditLog(true);
@@ -147,7 +143,7 @@ function paintAuditLog(message) {
         ${entry.count ? `<div class="s">${escapeHtml(c.auditPasses)}: ${escapeHtml(String(entry.count))}${shownIDs ? " · " + escapeHtml(shownIDs) : ""}</div>` : ""}
       </div>`;
   }).join("");
-  const more = window._auditMarker ? `<button class="ghost" type="button" data-action="auditMore" style="width:100%;margin-top:8px;">${escapeHtml(c.auditMore)}</button>` : "";
+  const more = window._auditMarker ? `<button class="ghost stack" type="button" data-action="auditMore">${escapeHtml(c.auditMore)}</button>` : "";
   list.innerHTML = rows + more;
 }
 async function revokePassRecord(id) {
@@ -211,8 +207,8 @@ async function confirmClearPassLog() {
     <div class="card-title"><b>${c.adminPassWipeConfirmTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p>${c.adminPassWipeConfirmBody}</p>
     <p class="muted">${c.adminPassWipeBody}</p>
-    <button class="ghost" type="button" data-action="closeSheet" style="width:100%;">${c.adminPassWipeCancel}</button>
-    <button class="primary" type="button" data-action="clearPassLog" style="width:100%;margin-top:8px;background:#B42318;">${c.adminPassWipeConfirm}</button>`);
+    <button class="primary" type="button" data-action="closeSheet">${c.adminPassWipeCancel}</button>
+    <button class="ghost stack danger" type="button" data-action="clearPassLog">${c.adminPassWipeConfirm}</button>`);
 }
 function showWorkProgress(percent, title, step, detail, finished, closeAction) {
   const c = t();
@@ -439,9 +435,9 @@ function askResetWebCode() {
   openSheet(`
     <div class="card-title"><b>${c.webCodeResetTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.webCodeResetBody}</p>
-    <p class="error" id="webCodeResetError"></p>
+    <p class="error" id="webCodeResetError" role="alert"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.webCodeResetCancel}</button>
-    <button class="ghost" type="button" data-action="confirmResetWebCode" id="confirmResetWebCode" style="width:100%;margin-top:8px;color:var(--danger);">${c.webCodeResetConfirm}</button>`);
+    <button class="ghost stack danger" type="button" data-action="confirmResetWebCode" id="confirmResetWebCode">${c.webCodeResetConfirm}</button>`);
 }
 // Gives a web-only student a new code: saves the profile under the new code, then deletes
 // everything stored under the old one. (Students with the iPhone app reset it in the app.)
@@ -727,7 +723,7 @@ function paintAdminId(found, count) {
     }
     if (found.staffMade) lines.push(c.adminIdStaffMade);
     if (found.otherClaims > 0) lines.push(c.adminIdOthers(found.otherClaims));
-    remove = `<button class="ghost" type="button" data-action="adminRemoveAddress" id="adminRemoveBtn" style="width:100%;margin-top:8px;color:var(--danger);">${c.adminIdRemove}</button>`;
+    remove = `<button class="ghost stack danger" type="button" data-action="adminRemoveAddress" id="adminRemoveBtn">${c.adminIdRemove}</button>`;
   } else if (found.state === "missing") {
     lines.push(c.adminIdMissing);
   } else {
@@ -736,7 +732,7 @@ function paintAdminId(found, count) {
   let lift = "";
   if (count > 0) {
     lines.push(c.adminIdBlocked(count));
-    lift = `<button class="ghost" type="button" data-action="liftAddressBlock" id="liftBlockBtn" style="width:100%;margin-top:8px;">${c.liftBlockButton(count)}</button>`;
+    lift = `<button class="ghost stack" type="button" data-action="liftAddressBlock" id="liftBlockBtn">${c.liftBlockButton(count)}</button>`;
   }
   node.innerHTML = `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#ddd);">${lines.map((line) => `<p class="muted" style="margin:0 0 6px;">${escapeHtml(line)}</p>`).join("")}${remove}${lift}</div>`;
 }
@@ -939,7 +935,7 @@ function applyChrome() {
   const screenTitles = {
     news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
     passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, gpa: c.gpaEstimator, credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda, planning: c.morePlanning, mypasses: c.passesTile,
-    swipe: c.swipe, classes: c.classes, class: c.classes, study: (typeof window._studyTitle === "function" ? window._studyTitle() : window._studyTitle) || c.classes
+    swipe: c.swipe, classes: c.classes, class: ((typeof classById === "function" && classById(window._classID)) || {}).subject || c.classes, study: (typeof window._studyTitle === "function" ? window._studyTitle() : window._studyTitle) || c.classes
   };
   const screenTitle = (signedIn() && screenTitles[view]) || "";
   hello.textContent = screenTitle || greeting(name);
@@ -1000,6 +996,8 @@ function applyChrome() {
   if (guestTitle) guestTitle.textContent = c.guestTitle;
   if (guestBody) guestBody.textContent = c.guestBody;
   document.getElementById("bell").innerHTML = icons.bell;
+  document.getElementById("bell").setAttribute("aria-label", c.news);
+  document.getElementById("me").setAttribute("aria-label", c.more);
   const booksIco = '<span class="tab-glyph tone" style="--glyph:url(./books-vertical.png)"></span>';
   const contactsIco = '<span class="tab-glyph tone" style="--glyph:url(./person-crop-rectangle-stack.png)"></span>';
   const tabItems = [["home", icons.house, c.home]];
@@ -1014,12 +1012,30 @@ function applyChrome() {
     passes: "more", issuepass: "more", register: "more", audit: "more", dates: "more",
     planning: "home", credits: "home", capstone: "home", nextyear: "home", locker: "home", myagenda: "home"
   };
+  // Screens that open from more than one place light the tab they were opened from.
+  const planTab = cameFrom("planning", "home");
+  ["planning", "credits", "capstone", "nextyear", "locker", "myagenda"].forEach((id) => { tabHome[id] = planTab; });
+  const datesFrom = cameFrom("dates", "more");
+  tabHome.dates = datesFrom === "myagenda" ? planTab : datesFrom;
+  tabHome.passes = cameFrom("passes", "more");
   const tabOn = (id) => (tabHome[view] || view) === id;
   tabs.innerHTML = `<button type="button" class="web-mark" data-go="home"><img src="./app-icon-192.png" alt=""><span>WHS WebView</span></button>` + tabItems.map(([id, ico, label]) => `<button type="button" data-view="${id}" class="${tabOn(id) ? "on" : ""}"${tabOn(id) ? ' aria-current="page"' : ""}><span class="ico">${ico}</span>${label}</button>`).join("");
 }
 
+// Where Back leads from a screen that can be opened from more than one place.
+const BACK_CHOICES = { planning: ["home", "more"], dates: ["more", "myagenda", "home"], passes: ["home", "more"] };
+function cameFrom(id, fallback) {
+  const from = (window._cameFrom || {})[id];
+  return (BACK_CHOICES[id] || []).includes(from) ? from : fallback;
+}
 function show(id) {
+  const before = view;
+  if (BACK_CHOICES[id] && BACK_CHOICES[id].includes(before)) {
+    window._cameFrom = Object.assign({}, window._cameFrom, { [id]: before });
+  }
   view = id;
+  // A different screen starts at its top.
+  if (before !== id && typeof window.scrollTo === "function") { try { window.scrollTo(0, 0); } catch (_) {} }
   if (id !== "study") document.body.classList.remove("ql-open");
   closeSheet();
   ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "dates", "gpa", "planning", "credits", "capstone", "nextyear", "locker", "myagenda", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
@@ -1088,7 +1104,7 @@ function show(id) {
     }
     if (!canSeePassLog()) {
       const node = document.getElementById("view-passes");
-      node.innerHTML = `${backBar()}<div class="card wide"><p class="muted">${t().appleStepBody}</p></div>`;
+      node.innerHTML = `${backBar(cameFrom("passes", "more"))}<div class="card wide"><p class="muted" style="margin:0;">${t().appleStepBody}</p></div>`;
       syncStaffRoleFromCloud().then(() => {
         if (view !== "passes") return;
         if (canSeePassLog()) loadPasses();

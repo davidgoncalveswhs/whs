@@ -560,9 +560,9 @@ function confirmDeletePass(id) {
   openSheet(`
     <div class="card-title"><b>${c.deletePassTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.deletePassBody}</p>
-    <p class="error" id="deletePassError"></p>
+    <p class="error" id="deletePassError" role="alert"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.deletePassCancel}</button>
-    <button class="ghost" type="button" data-action="deletePass" data-pass-id="${escapeHtml(id || "")}" id="deletePassConfirm" style="width:100%;margin-top:8px;color:var(--danger);">${c.deletePass}</button>`);
+    <button class="ghost stack danger" type="button" data-action="deletePass" data-pass-id="${escapeHtml(id || "")}" id="deletePassConfirm">${c.deletePass}</button>`);
 }
 async function handleDeletePass(id) {
   const unique = String(id || "").trim();
@@ -600,8 +600,8 @@ function confirmRevokePass(id) {
   openSheet(`
     <div class="card-title"><b>${c.revokePassTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.revokePassBody}</p>
-    <button class="primary" type="button" data-action="closeSheet">${c.close}</button>
-    <button class="ghost" type="button" data-action="revokePass" data-pass-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:var(--danger);">${c.revokePass}</button>`);
+    <button class="primary" type="button" data-action="closeSheet">${c.cancel}</button>
+    <button class="ghost stack danger" type="button" data-action="revokePass" data-pass-id="${escapeHtml(id || "")}">${c.revokePass}</button>`);
 }
 function watchAppleSignIn(epoch) {
   if (window._ckWatch) return;

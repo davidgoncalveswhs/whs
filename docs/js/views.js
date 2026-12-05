@@ -45,7 +45,7 @@ function renderHome() {
         <div class="row-item">
           <img class="tile-mark" src="./FlexHallwayMark.png" alt="">
           <div><div class="t">${c.passesTile}</div></div>
-          <span class="chev">›</span>
+          <span class="chev" aria-hidden="true">›</span>
         </div>
       </button>
       ${homeLunchWireNews()}`;
@@ -54,14 +54,14 @@ function renderHome() {
         <div class="row-item">
           <img class="tile-mark" src="./FlexHallwayMark.png" alt="">
           <div><div class="t">${c.passesTile}<span class="new-dot hidden" id="passTileDot" role="img"></span></div><div class="s" id="passTileSub">${c.noneYet}</div></div>
-          <span class="chev">›</span>
+          <span class="chev" aria-hidden="true">›</span>
         </div>
       </button>`;
     const swipeTile = `<button class="card action hero-pass wide" type="button" data-go="swipe">
         <div class="row-item">
           <img class="tile-swipe" id="swipeTileMark" src="./SwipeCard.png" alt="">
           <div><div class="t">${c.swipe}</div><div class="s" id="swipeTileSub">${c.swipeSub}</div></div>
-          <span class="chev">›</span>
+          <span class="chev" aria-hidden="true">›</span>
         </div>
       </button>`;
     cards = `
@@ -90,19 +90,19 @@ function renderMore() {
   const c = t();
   const adminTools = canSeePassLog() ? `
       <div class="card wide">
-        <b>${c.openPasses}</b>
+        <div class="t">${c.staffTools}</div>
         <p class="muted">${canSeePassLog() && currentRole() === "teacher" ? c.dashTeacher : c.dashAdmin}</p>
-        ${canIssuePass() ? `<button class="ghost" type="button" data-go="issuepass" style="width:100%;margin-top:8px;">${c.issuePass}</button>
-        <button class="ghost" type="button" data-go="register" style="width:100%;margin-top:8px;">${c.staffRegTitle}</button>` : ""}
-        <button class="ghost" type="button" id="openPasses" style="width:100%;margin-top:8px;">${c.openPasses}</button>
-        ${canSeeAuditLog() ? `<button class="ghost" type="button" data-go="audit" style="width:100%;margin-top:8px;">${c.auditOpen}</button>` : ""}
+        ${canIssuePass() ? `<button class="ghost stack" type="button" data-go="issuepass">${c.issuePass}</button>
+        <button class="ghost stack" type="button" data-go="register">${c.staffRegTitle}</button>` : ""}
+        <button class="ghost stack" type="button" id="openPasses">${c.openPasses}</button>
+        ${canSeeAuditLog() ? `<button class="ghost stack" type="button" data-go="audit">${c.auditOpen}</button>` : ""}
         ${canClearPassLog() ? `<div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line,#ddd);">
           <b>${c.adminPassWipeTitle}</b>
           <p class="muted">${c.adminPassWipeBody}</p>
           <label class="muted" for="passWipeCode">${c.adminPassWipeCode}</label>
           <input id="passWipeCode" type="text" autocomplete="off" spellcheck="false" style="margin:8px 0;">
           <button class="ghost" type="button" data-action="askClearPassLog" style="width:100%;color:var(--danger);">${c.adminPassWipe}</button>
-          <p class="error" id="passWipeError"></p>
+          <p class="error" id="passWipeError" role="alert"></p>
           <p class="ok hidden" id="passWipeOk"></p>
         </div>` : ""}
         ${canSeePassLog() ? `<div id="ck-auth-more"></div>` : ""}
@@ -145,10 +145,12 @@ function renderMore() {
 
 function personButton(person) {
   const mail = person.email ? `mailto:${person.email}` : "";
-  return `<button class="staff" type="button" data-mail="${escapeHtml(mail)}">
-    <span><div class="t">${escapeHtml(person.name)}</div>
-    <div class="s">${escapeHtml(person.group || "")}${person.email ? " · " + escapeHtml(person.email) : ""}</div></span>
-    <span class="s">${person.email ? t().email + " ›" : ""}</span>
+  const inner = `<span><span class="t">${escapeHtml(person.name)}</span>
+    <span class="s">${escapeHtml(person.group || "")}${person.email ? " · " + escapeHtml(person.email) : ""}</span></span>`;
+  // Someone with no address listed is shown, but is not a button that does nothing.
+  if (!mail) return `<div class="staff">${inner}</div>`;
+  return `<button class="staff" type="button" data-mail="${escapeHtml(mail)}">${inner}
+    <span class="s">${t().email} <span aria-hidden="true">›</span></span>
   </button>`;
 }
 
@@ -160,7 +162,7 @@ function renderStaff(query) {
   });
   document.getElementById("view-contacts").innerHTML = `
     <input class="search" id="staffQuery" aria-label="${escapeHtml(t().search)}" placeholder="${t().search}" value="${escapeHtml(query || "")}">
-    <div class="people-grid">${list.slice(0, 120).map((person) => `<div class="card">${personButton(person)}</div>`).join("") || `<div class="card"><p class="muted">${t().search}</p></div>`}</div>`;
+    <div class="people-grid">${list.slice(0, 120).map((person) => `<div class="card">${personButton(person)}</div>`).join("") || `<div class="card wide"><p class="muted" style="margin:0;">${staff.length ? t().contactsNone : t().loadingShort}</p></div>`}</div>`;
 }
 
 function swipeSubtitle(hasPhoto) {
@@ -226,9 +228,10 @@ function swipePage(url) {
   const grade = profile && profile.grade ? `${c.grade} ${profile.grade}` : "";
   const canUpload = isGuestStudent();
   if (!url) {
+    if (!canUpload) return `${backBar()}<div class="dash">${emptyNote(c.noSwipeTitle, c.noSwipe)}${openAppButton("swipe")}</div>`;
     return `${backBar()}<div class="card wide" style="max-width:480px;">
-      <p class="muted" style="margin:0;">${canUpload ? c.swipeGuestEmpty : c.noSwipe}</p>
-      ${canUpload ? swipeUploadControls(false) : ""}
+      <p class="muted" style="margin:0;">${c.swipeGuestEmpty}</p>
+      ${swipeUploadControls(false)}
     </div>`;
   }
   return `${backBar()}
@@ -472,7 +475,7 @@ function showClassEditor(existing) {
     <label class="sheet-field"><span>${c.classCategory}</span><select id="classCategory">${course.category ? "" : `<option value="" selected>${c.chooseOne}</option>`}${classOptionList(CLASS_CATEGORIES, course.category || "", categoryLabel)}</select></label>
     <label class="sheet-field"><span>${c.classRoom}</span><input id="classRoom" value="${escapeHtml(course.room || "")}" autocomplete="off"></label>
     <label class="sheet-field"><span>${c.classClassroom}</span><input id="classClassroom" value="${escapeHtml(course.classroomURL || "")}" placeholder="https://classroom.google.com/..." autocomplete="off"></label>
-    <p class="error" id="classEditError"></p>
+    <p class="error" id="classEditError" role="alert"></p>
     <button class="primary" type="button" data-action="saveClass">${c.saveClass}</button>`);
 }
 
@@ -521,8 +524,8 @@ function confirmDeleteClass(id) {
   openSheet(`
     <div class="card-title"><b>${c.deleteClassTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.deleteClassBody}</p>
-    <button class="primary" type="button" data-action="closeSheet">${c.signOutCancel}</button>
-    <button class="ghost" type="button" data-action="deleteClass" data-class-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deleteClass}</button>`);
+    <button class="primary" type="button" data-action="closeSheet">${c.cancel}</button>
+    <button class="ghost stack danger" type="button" data-action="deleteClass" data-class-id="${escapeHtml(id || "")}">${c.deleteClass}</button>`);
 }
 
 function deleteGuestClass(id) {
@@ -595,8 +598,8 @@ function renderClasses() {
   }
   node.innerHTML = `<div class="dash">` + add + gpaCard() + courses.map((course) => `
     <button class="card action" type="button" data-action="openClass" data-class-id="${escapeHtml(course.id)}">
-      <div class="t">${escapeHtml(course.subject || t().classesTile)}</div>
-      <div class="s">${escapeHtml([course.teacher, levelLabel(course.courseLevel), course.room].filter(Boolean).join(" · "))}</div>
+      <div class="row-item"><div><div class="t">${escapeHtml(course.subject || t().classesTile)}</div>
+      <div class="s">${escapeHtml([course.teacher, levelLabel(course.courseLevel), course.room].filter(Boolean).join(" · "))}</div></div><span class="chev" aria-hidden="true">›</span></div>
     </button>`).join("") + `</div>`;
 }
 
@@ -614,21 +617,25 @@ function renderClassDetail() {
   const classroomHref = classroom && !/^https?:/i.test(classroom) ? `https://${classroom}` : classroom;
   const edit = canEditClassesOnSite() ? `
       <button class="ghost" type="button" data-action="editClass" data-class-id="${escapeHtml(course.id)}" style="width:100%;margin-top:10px;">${c.editClass}</button>
-      <button class="ghost" type="button" data-action="askDeleteClass" data-class-id="${escapeHtml(course.id)}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deleteClass}</button>` : "";
-  node.innerHTML = `
+      <button class="ghost stack danger" type="button" data-action="askDeleteClass" data-class-id="${escapeHtml(course.id)}">${c.deleteClass}</button>` : "";
+  const details = [course.teacher, levelLabel(course.courseLevel), course.room ? c.roomNumber(course.room) : ""].filter(Boolean);
+  const hints = { phone: c.openOnPhone, readySets: c.readyHint, mathSets: c.mathReadyHint, englishQuiz: c.englishQuizHint, englishVocab: c.wordListsHint, spanishLists: c.wordListsHint, folder: c.studyFolderHint };
+  node.innerHTML = `<div class="dash">
     <div class="toolbar"><button class="ghost" type="button" data-go="classes">${c.back}</button></div>
     <div class="card wide">
-      <div class="t">${escapeHtml(course.subject || "")}</div>
-      <div class="s">${escapeHtml([course.teacher, levelLabel(course.courseLevel), categoryLabel(course.category), course.letterGrade].filter(Boolean).join(" · "))}</div>
-      ${classroomHref ? `<p><a href="${escapeHtml(classroomHref)}" target="_blank" rel="noopener" style="color:var(--orange);font-weight:600;">${c.classroom}</a></p>` : ""}
+      <div class="plan-row"><div><div class="t">${escapeHtml(details[0] || categoryLabel(course.category))}</div>
+      <div class="s">${escapeHtml(details.slice(1).join(" · "))}</div></div>${course.letterGrade ? `<span class="gpa-grade-shown" aria-label="${escapeHtml(c.gradeLabel)}: ${escapeHtml(course.letterGrade)}">${escapeHtml(course.letterGrade)}</span>` : ""}</div>
+      ${classroomHref ? `<a class="text-link" href="${escapeHtml(classroomHref)}" target="_blank" rel="noopener noreferrer">${c.classroom} <span aria-hidden="true">↗</span></a>` : ""}
       ${edit}
     </div>
     <p class="section">${c.resources}</p>
-    <div class="dash">${resources.length ? resources.map((resource) => `
+    ${resources.length ? resources.map((resource) => `
       <button class="card action" type="button" data-action="openResource" data-resource="${escapeHtml(resource.id)}" data-class-id="${escapeHtml(course.id)}">
-        <div class="t">${escapeHtml(resource.title)}</div>
-        <div class="s">${resource.kind === "phone" ? c.openOnPhone : resource.kind === "readySets" ? c.readyHint : resource.kind === "mathSets" ? c.mathReadyHint : isGuest() ? c.classesBodyGuest : c.classesBody}</div>
-      </button>`).join("") : `<div class="card wide"><p class="muted" style="margin:0;">${c.noResources}</p></div>`}</div>`;
+        <div class="row-item"><div><div class="t">${escapeHtml(resource.title)}</div>
+        <div class="s">${hints[resource.kind] || ""}</div></div><span class="chev" aria-hidden="true">›</span></div>
+      </button>`).join("") : emptyNote(c.noResources, "")}
+    ${resources.length && !isGuest() ? `<p class="muted plan-foot wide">${c.classesBody}</p>` : ""}
+  </div>`;
 }
 
 function listCards(folders, kind) {
@@ -638,8 +645,8 @@ function listCards(folders, kind) {
     (folder.lists || []).forEach((list) => {
       const count = (list.entries || []).length;
       rows.push(`<button class="card action" type="button" data-action="openList" data-kind="${kind}" data-folder="${escapeHtml(folder.id)}" data-list="${escapeHtml(list.id)}">
-        <div class="t">${escapeHtml(list.name || folder.name || c.flashcards)}</div>
-        <div class="s">${escapeHtml(folder.name || "")} · ${count}</div>
+        <div class="row-item"><div><div class="t">${escapeHtml(list.name || folder.name || c.flashcards)}</div>
+        <div class="s">${escapeHtml([folder.name, c.wordCount(count)].filter(Boolean).join(" · "))}</div></div><span class="chev" aria-hidden="true">›</span></div>
       </button>`);
     });
   });
@@ -837,7 +844,7 @@ function renderLearnQuiz() {
       <div class="ql-head"><button class="ql-x" type="button" data-action="qlClose" aria-label="${c.close}">${"×"}</button><span></span></div>
       <div class="ql-track"><div class="ql-fill" style="width:100%"></div></div>
       <div class="ql-summary">
-        <div class="t">${c.aspectDone}</div>
+        <div class="t">${c.quizDone}</div>
         <p class="muted">${c.correct}: ${ql.correct} / ${total}</p>
         <button class="ql-go" type="button" data-action="qlAgain">${c.practiceAgain}</button>
       </div>
@@ -849,7 +856,7 @@ function renderLearnQuiz() {
     <div class="ql-head">
       <button class="ql-x" type="button" data-action="qlClose" aria-label="${c.close}">${"×"}</button>
       <div class="ql-count">${Math.min(ql.index + 1, total)} / ${total}</div>
-      <span style="width:36px"></span>
+      <span style="width:44px"></span>
     </div>
     <div class="ql-track"><div class="ql-fill" style="width:${progress}%"></div></div>
     <div class="ql-body">
@@ -863,7 +870,7 @@ function renderLearnQuiz() {
         else if (ql.revealed) cls += " dim";
         return `<button class="${cls}" type="button" data-action="qlPick" data-pick="${escapeHtml(choice)}">${escapeHtml(choice)}</button>`;
       }).join("")}
-      ${ql.revealed ? `<button class="ql-go" type="button" data-action="qlContinue">${ql.index + 1 >= total ? c.close : c.continueBtn}</button>` : ""}
+      ${ql.revealed ? `<button class="ql-go" type="button" data-action="qlContinue">${ql.index + 1 >= total ? c.quizFinish : c.continueBtn}</button>` : ""}
     </div>
   </div>`;
 }
@@ -945,7 +952,7 @@ async function loadStudy() {
     refreshPlanLines();
   } catch (error) {
     const node = document.getElementById("view-classes");
-    if (node && view === "classes") node.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;
+    if (node && view === "classes") node.innerHTML = `<div class="card wide"><p class="error" role="alert" style="margin:0;">${t().loadFail}</p></div>`;
   }
 }
 
@@ -958,7 +965,7 @@ async function loadSwipeCard() {
     return;
   }
   if (!isPairedStudent()) return;
-  if (list && view === "swipe") list.innerHTML = `${backBar()}<p class="muted">${t().swipe}</p>`;
+  if (list && view === "swipe") list.innerHTML = `${backBar()}<p class="muted">${t().loadingShort}</p>`;
   applySwipeTile("");
   if (!schoolToken()) {
     if (list && view === "swipe") list.innerHTML = swipePage("");
@@ -972,7 +979,7 @@ async function loadSwipeCard() {
     if (list && view === "swipe") list.innerHTML = swipePage(url);
   } catch (error) {
     if (list && view === "swipe") {
-      list.innerHTML = `${backBar()}<p class="error">${escapeHtml(error.message)}</p>`;
+      list.innerHTML = `${backBar()}<div class="card wide"><p class="error" role="alert" style="margin:0;">${t().loadFail}</p></div>`;
     }
   }
 }
@@ -1002,6 +1009,9 @@ function renderIssuePass() {
       <label class="sheet-field"><span>${c.issuePassStudent}</span>
         <input id="issueStudent" type="text" maxlength="80" autocomplete="off" value="${escapeHtml(prefill.name || "")}">
       </label>
+      <label class="sheet-field"><span>${c.issuePassCode}</span>
+        <input id="issueStudentID" type="text" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${escapeHtml(prefill.id || "")}">
+      </label>
       <label class="sheet-field"><span>${c.issuePassDestination}</span>
         <input id="issueDestination" type="text" maxlength="120" autocomplete="off">
       </label>
@@ -1010,13 +1020,10 @@ function renderIssuePass() {
       </label>
       <div class="sheet-field"><span>${c.issuePassSignature}</span>
         <canvas class="sig-pad" id="passSigPad"></canvas>
-        <button class="ghost" type="button" data-action="clearPassSig" style="width:100%;margin-top:8px;">${c.issuePassClearSig}</button>
+        <button class="ghost stack" type="button" data-action="clearPassSig">${c.issuePassClearSig}</button>
       </div>
-      <label class="sheet-field"><span>${c.issuePassCode}</span>
-        <input id="issueStudentID" type="text" maxlength="16" autocomplete="off" spellcheck="false" inputmode="numeric" value="${escapeHtml(prefill.id || "")}">
-      </label>
-      <p class="muted">${escapeHtml(teacher)}</p>
-      <p class="error" id="issuePassError"></p>
+      <div class="sheet-field"><span>${c.issuePassTeacher}</span><div class="t">${escapeHtml(teacher)}</div></div>
+      <p class="error" id="issuePassError" role="alert"></p>
       <p class="ok hidden" id="issuePassOk"></p>
       <button class="primary" type="button" data-action="issuePass" id="issuePassBtn">${c.issuePass}</button>
     </div>

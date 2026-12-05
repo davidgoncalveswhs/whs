@@ -1159,7 +1159,7 @@ window.runWhsChecks = async function runWhsChecks() {
     check(!!document.querySelector('#view-more [data-go="planning"]') && !!document.querySelector('#view-home [data-go="planning"]') && document.querySelector('#view-home [data-plan-line="hub"]').textContent.indexOf("14 of 26 credits") === 0, "Home and More each have one way in to My planning, with the credit count on it");
     show("planning");
     const more = document.getElementById("view-planning");
-    check(view === "planning" && document.title === "My planning · WHS" && PLAN_VIEWS.every((id) => !!more.querySelector('[data-go="' + id + '"]')) && more.querySelector('[data-plan-line="credits"]').textContent === "14 of 26 credits" && more.querySelector('[data-plan-line="capstone"]').textContent === "2 of 8 complete" && more.querySelector('[data-plan-line="locker"]').textContent === "Locker 214 · Gym B-17" && more.querySelector('[data-view="home"]') !== null, "My planning lists the five pages with a summary of each");
+    check(view === "planning" && document.title === "My Planning · WHS" && PLAN_VIEWS.every((id) => !!more.querySelector('[data-go="' + id + '"]')) && more.querySelector('[data-plan-line="credits"]').textContent === "14 of 26 credits" && more.querySelector('[data-plan-line="capstone"]').textContent === "2 of 8 complete" && more.querySelector('[data-plan-line="locker"]').textContent === "Locker 214 · Gym B-17" && more.querySelector('[data-view="home"]') !== null, "My planning lists the five pages with a summary of each");
     show("credits");
     const creditsView = document.getElementById("view-credits");
     check(view === "credits" && document.title === "Graduation Credits · WHS" && creditsView.querySelectorAll(".date-row").length === 7 && creditsView.textContent.includes("Physical Education and Health") && creditsView.textContent.includes("Starting with the Class of 2029") && !creditsView.querySelector("input, select, textarea, .plan-step-btn"), "without Apple sign-in the graduation credits page is read-only");
@@ -1239,7 +1239,7 @@ window.runWhsChecks = async function runWhsChecks() {
     check(saveState === "saved" && sent[0].op === "forceUpdate" && sentRecord.recordType === "WHSWebProfile" && sentRecord.recordName === await profileRecordName(profile.key) && Object.keys(sentRecord.fields).join() === "studySeal" && sentSeal.indexOf("whs5.") === 0 && !sentSeal.includes("Band"), "the edits go to the student's own profile, locked, in the one field for them");
     check(sentEdits.v === 1 && sentEdits.at > 0 && sentEdits.credits.stem === 5.5 && sentEdits.capstone.done.proposal === true && sentEdits.capstone.notes.research === "Three sources" && sentEdits.locker.number === "300" && sentEdits.agenda.add[0].title === "Band concert" && !/combo/i.test(JSON.stringify(sentEdits)), "what was sent opens with the web code and holds just the changes");
     check((await openSeal(profile.key, sentSeal, sentRecord.recordName, "studySeal")) === "" && (await openSeal("ABCDE23456", sentSeal, sentRecord.recordName, "planEdits")) === "", "it can't be read as anything else, or with another code");
-    check(window._planDirty === false && document.getElementById("planStatus").textContent === t().planSaved, "and a notice says it was saved");
+    check(window._planDirty === false && document.getElementById("planStatusText").textContent === t().planSaved, "and a notice says it was saved");
     check(!document.getElementById("planStatus").classList.contains("hidden") && getComputedStyle(document.getElementById("planStatus")).position === "fixed" && document.getElementById("planUndoBtn").classList.contains("hidden"), "the notice stays on screen wherever the page is scrolled");
     document.querySelector('#view-myagenda [data-plan-act="agendaRemove"][data-id="' + addedEvent.id + '"]').click();
     check(!planState().agenda.some((row) => row.title === "Band concert") && window._planPatch.agenda.add.length === 0 && window._planPatch.agenda.remove.includes(addedEvent.id), "a date can be removed again");
@@ -1255,7 +1255,7 @@ window.runWhsChecks = async function runWhsChecks() {
     check(planState().credits.find((row) => row.id === "stem").earned === 1 && !planState().agenda.some((row) => row.title === "Band concert"), "a fresh read doesn't lose a change that hasn't been sent yet");
     failSend = true;
     clearTimeout(window._planSaveTimer);
-    check((await savePlanPatch()) === "failed" && window._planDirty === true && document.getElementById("planStatus").textContent === t().planSaveFailed, "a refused save says so and keeps the edits");
+    check((await savePlanPatch()) === "failed" && window._planDirty === true && document.getElementById("planStatusText").textContent === t().planSaveFailed, "a refused save says so and keeps the edits");
     failSend = false;
     check(window._planUnsent && window._planUnsent.agenda.remove.includes(addedEvent.id) && !window._planUnsent.credits, "only what hasn't been sent yet is kept for the next try");
     const twoSaves = [savePlanPatch(), savePlanPatch()];
@@ -1293,7 +1293,7 @@ window.runWhsChecks = async function runWhsChecks() {
     planEdit({ credits: { stem: 7 } }, true);
     clearTimeout(window._planSaveTimer);
     await savePlanPatch();
-    check(!document.getElementById("planStatus").classList.contains("hidden") && document.getElementById("planStatus").textContent === t().planSaveFailed, "a change that didn't save is said on every screen");
+    check(!document.getElementById("planStatus").classList.contains("hidden") && document.getElementById("planStatusText").textContent === t().planSaveFailed, "a change that didn't save is said on every screen");
     failSend = false;
     flushPlanEdits();
     await window._planSaving;
@@ -1400,7 +1400,18 @@ window.runWhsChecks = async function runWhsChecks() {
     localStorage.setItem(PLAN_CARRY_KEY, JSON.stringify({ at: Date.now(), plan: { locker: { number: "5" }, credits: [], capstone: {} } }));
     show("planning");
     document.querySelector('#planCarry [data-plan-act="carryDrop"]').click();
+    check(localStorage.getItem(PLAN_CARRY_KEY) !== null && !!document.getElementById("askYes"), "deleting kept planning asks first");
+    document.getElementById("askYes").click();
+    await new Promise((done) => setTimeout(done, 0));
     check(localStorage.getItem(PLAN_CARRY_KEY) === null && !document.getElementById("planCarry") && view === "planning", "or as soon as the student deletes it");
+    // Back leads to where a screen was opened from, and a sheet is a dialog that takes the focus.
+    show("more"); show("planning");
+    const backFromMore = document.querySelector("#view-planning .toolbar button").dataset.view;
+    show("home"); show("planning");
+    check(backFromMore === "more" && document.querySelector("#view-planning .toolbar button").dataset.view === "home", "Back from My Planning returns to the screen it was opened from");
+    confirmSignOutOnly();
+    check(document.getElementById("sheetCard").getAttribute("role") === "dialog" && document.activeElement === document.getElementById("sheetCard") && !document.getElementById("sheetCard").textContent.includes(t().signOutCancel), "a sheet takes the focus, and signing out offers a plain Cancel");
+    closeSheet();
     // Buttons that open the app, on an iPhone or iPad only.
     window._study = { classes: [], spanish: {}, english: {}, plan: null };
     forgetPlanEdits();

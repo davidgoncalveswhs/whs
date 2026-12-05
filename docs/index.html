@@ -290,7 +290,7 @@
     .quiz-choice.bad::before { content: "✗ "; }
     .quiz-choice.ok, .quiz-choice.bad { border: 1px solid; }
     .quiz-choice:disabled { cursor: default; }
-    .quiz-choice:hover { background: var(--hover); }
+    .quiz-choice:not(.ok):not(.bad):hover { background: var(--hover); }
     .ql {
       position: fixed; inset: 0; z-index: 50;
       background: #ff9b70; color: #2e140a; border-radius: 0;
@@ -440,7 +440,7 @@
     .gate-bar img { width: 34px; height: 34px; border-radius: 9px; object-fit: cover; }
     #gateLang { text-align: center; margin-top: 6px; }
     .lang-pick { display: inline-flex; gap: 2px; padding: 2px; margin-top: 10px; border-radius: 999px; background: var(--fill); font-family: var(--font-body, inherit); letter-spacing: 0; }
-    .lang-pick button { min-height: 40px; padding: 8px 14px; border-radius: 999px; font-size: 0.875rem; font-weight: 600; color: var(--muted); background: transparent; }
+    .lang-pick button { min-height: 44px; padding: 8px 14px; border-radius: 999px; font-size: 0.875rem; font-weight: 600; color: var(--muted); background: transparent; }
     .lang-pick button.on { background: var(--orange); color: var(--on-orange); }
     .gate-back { display: block; width: 100%; min-height: 44px; margin-top: 8px; background: transparent; color: var(--orange); font-size: 1rem; font-weight: 600; }
     .gate-apple-step { border-radius: 10px; }
@@ -531,14 +531,11 @@
     button.plan-check::after { content: ""; position: absolute; inset: -9px; }
     .plan-step-body { flex: 1; min-width: 0; }
     .plan-note-box { margin-top: 8px; resize: vertical; min-height: 60px; }
-    .plan-field { display: block; margin-top: 12px; }
-    .plan-field:first-child { margin-top: 0; }
-    .plan-field input, .plan-field textarea { margin-top: 6px; }
     .plan-small { flex: none; padding: 8px 12px; font-size: 0.875rem; }
     .plan-courses { margin-top: 4px; }
-    .plan-dept { border-top: 1px solid var(--line, #ddd); padding: 12px 0; }
+    .plan-dept { border-top: 1px solid var(--line); padding: 4px 0; }
     .plan-dept:first-child { border-top: 0; }
-    .plan-dept summary { font-weight: 600; cursor: pointer; min-height: 28px; }
+    .plan-dept summary { font-weight: 600; cursor: pointer; padding: 11px 0; }
     .plan-course { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; cursor: pointer; }
     .plan-course input { width: 22px; height: 22px; padding: 0; margin: 2px 0 0; flex: none; accent-color: var(--orange, #E87722); }
     .plan-course .t, .plan-course .s { display: block; }
@@ -550,6 +547,11 @@
       box-shadow: 0 6px 24px rgba(0,0,0,0.28);
     }
     .plan-notice.hidden { display: none; }
+    .plan-notice.error-state { justify-content: flex-start; }
+    .plan-notice.error-state > span { flex: 1; }
+    .plan-notice .plan-notice-close { width: 44px; padding: 0; font-size: 1.25rem; color: inherit; }
+    .text-link { display: inline-block; margin-top: 10px; color: var(--orange); font-weight: 600; text-decoration: none; min-height: 28px; }
+    .text-link:hover { text-decoration: underline; }
     .plan-notice button { flex: none; min-height: 44px; padding: 0 12px; border-radius: 12px; font-weight: 700; color: var(--orange); background: rgba(127,127,127,0.18); }
     .plan-note-add { margin-top: 8px; }
     .flash { touch-action: pan-y; }
@@ -559,13 +561,17 @@
     .new-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--orange); margin-left: 8px; vertical-align: middle; }
     .web-code.is-hidden { filter: blur(9px); user-select: none; -webkit-user-select: none; }
     /* Visible focus for keyboard users (WCAG 2.4.7). */
-    :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; border-radius: 6px; }
+    :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+    .sheet-card:focus { outline: none; }
     .gate-guest { margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--line); }
     .gate-guest .t { margin-bottom: 4px; }
     .gate-guest-row { display: grid; gap: 12px; }
 
     .sheet { background: rgba(0,0,0,0.4); display: grid; place-items: center; padding: 24px; }
     .sheet-card { width: min(560px, 100%); background: var(--paper); border-radius: 28px; padding: 22px; }
+    .sheet-card .card-title > button { min-height: 44px; margin: -11px -10px -11px auto; padding: 0 10px; border-radius: 12px; font-weight: 600; color: var(--orange); }
+    .stack { width: 100%; margin-top: 8px; }
+    .ghost.danger { color: var(--danger); }
     .sheet-field { display: block; margin: 0 0 14px; }
     .sheet-field span { display: block; font-size: 0.8125rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
     .wipe-track { height: 10px; background: var(--fill); border-radius: 99px; overflow: hidden; margin: 14px 0 8px; }
@@ -574,16 +580,14 @@
     .home-steps { margin: 12px 0 0; padding-left: 18px; }
     .home-steps li { margin: 0 0 10px; color: var(--muted); font-size: 0.9375rem; }
 
-    .lang { display: flex; gap: 6px; }
-    .lang button { padding: 6px 10px; border-radius: 999px; background: var(--fill); font-size: 0.8125rem; font-weight: 700; }
-    .lang button.on { background: var(--orange); color: var(--on-orange); }
     .staff {
       display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center;
       padding: 12px 0; border-bottom: 1px solid var(--line); width: 100%;
       background: transparent; text-align: left;
     }
     .staff:last-child { border-bottom: 0; }
-    .staff:hover { color: var(--orange); }
+    button.staff:hover { color: var(--orange); }
+    .staff .t, .staff > span > .s { display: block; }
     details.admin { background: var(--paper); border-radius: 28px; padding: 16px; }
     details.admin summary { cursor: pointer; font-weight: 700; color: var(--muted); font-size: 0.875rem; }
     .toolbar { display: flex; gap: 8px; margin-bottom: 14px; flex-wrap: wrap; grid-column: 1 / -1; }
@@ -646,7 +650,7 @@
   </style>
 </head>
 <body>
-  <div class="plan-notice hidden" id="planStatus" role="status" aria-live="polite"><span id="planStatusText"></span><button type="button" class="hidden" id="planUndoBtn" data-plan-act="undo"></button></div>
+  <div class="plan-notice hidden" id="planStatus" role="status" aria-live="polite"><span id="planStatusText"></span><button type="button" class="hidden" id="planUndoBtn" data-plan-act="undo"></button><button type="button" class="hidden" id="planRetryBtn" data-plan-act="retry"></button><button type="button" class="hidden plan-notice-close" id="planNoticeClose" data-plan-act="dismiss"><span aria-hidden="true">×</span></button></div>
   <nav class="tabs" id="tabs"></nav>
   <div class="app">
     <div class="wrap">
@@ -709,9 +713,9 @@
           </div>
           <label class="gate-keep" for="keepSignedIn"><input type="checkbox" id="keepSignedIn"><span id="keepSignedInLabel">Keep me signed in on this device</span></label>
           <div class="gate-actions">
-            <button class="gate-signin" type="button" id="enterSite">Sign In</button>
+            <button class="gate-signin" type="button" id="enterSite">Sign in</button>
           </div>
-          <p class="error" id="gateError"></p>
+          <p class="error" id="gateError" role="alert"></p>
           <div class="gate-guest">
             <div class="t" id="guestTitle">Don't use an iPhone?</div>
             <div class="gate-guest-row">
@@ -751,7 +755,7 @@
           <div class="gate-actions">
             <button class="gate-signin" type="button" id="guestFinish">Sign In</button>
           </div>
-          <p class="error" id="setupError"></p>
+          <p class="error" id="setupError" role="alert"></p>
         </div>
         <div id="gateApple" class="hidden">
           <div class="gate-apple-step" id="ck-auth-gate">
@@ -760,7 +764,7 @@
               <div id="apple-sign-out-placeholder"></div>
             </div>
           </div>
-          <p class="error" id="appleError"></p>
+          <p class="error" id="appleError" role="alert"></p>
         </div>
         <button class="gate-back hidden" type="button" id="gateBack">Back</button>
         <div id="gateLang"></div>
@@ -768,23 +772,23 @@
     </div>
   </div>
   <div class="sheet hidden" id="sheet">
-    <div class="sheet-card" id="sheetCard"></div>
+    <div class="sheet-card" id="sheetCard" role="dialog" aria-modal="true" tabindex="-1"></div>
   </div>
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
   <!-- App code, in load order. Each file shares one global scope with the others. -->
-  <script src="./js/strings.js?v=36"></script>
-  <script src="./js/core.js?v=27"></script>
-  <script src="./js/cloud.js?v=18"></script>
+  <script src="./js/strings.js?v=37"></script>
+  <script src="./js/core.js?v=28"></script>
+  <script src="./js/cloud.js?v=19"></script>
   <script src="./js/address.js?v=6"></script>
   <script src="./js/qr.js?v=1"></script>
-  <script src="./js/staff.js?v=31"></script>
-  <script src="./js/school.js?v=2"></script>
+  <script src="./js/staff.js?v=32"></script>
+  <script src="./js/school.js?v=3"></script>
   <script src="./js/shared.js?v=1"></script>
-  <script src="./js/plan.js?v=5"></script>
-  <script src="./js/views.js?v=30"></script>
-  <script src="./js/passes.js?v=30"></script>
-  <script src="./js/news.js?v=18"></script>
-  <script src="./app.js?v=28"></script>
+  <script src="./js/plan.js?v=6"></script>
+  <script src="./js/views.js?v=31"></script>
+  <script src="./js/passes.js?v=31"></script>
+  <script src="./js/news.js?v=19"></script>
+  <script src="./app.js?v=29"></script>
 </body>
 </html>

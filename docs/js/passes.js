@@ -1308,7 +1308,7 @@ async function loadStudentPasses() {
   const list = document.getElementById("view-mypasses");
   if (!canSeeOwnPasses()) return;
   if (window._studentPassUsable && window._studentPassUsable.length) paintStudentPasses(window._studentPassUsable);
-  else if (list && view === "mypasses") list.innerHTML = `${backBar()}<p class="muted">${c.yourPasses}</p>`;
+  else if (list && view === "mypasses") list.innerHTML = `${backBar()}<p class="muted">${c.loadingShort}</p>`;
   if (!schoolToken()) {
     paintStudentPasses([]);
     return;
@@ -1346,7 +1346,7 @@ async function loadStudentPasses() {
     paintStudentPasses(usable);
   } catch (error) {
     if (list && view === "mypasses" && !(window._studentPassUsable && window._studentPassUsable.length)) {
-      list.innerHTML = `${backBar()}<p class="error">${escapeHtml(error.message)}</p>`;
+      list.innerHTML = `${backBar()}<div class="card wide"><p class="error" role="alert" style="margin:0;">${t().loadFail}</p></div>`;
     }
   }
 }
@@ -1363,7 +1363,7 @@ function openPass(id) {
       : `<button class="ghost" type="button" data-action="askRevokePass" data-pass-id="${escapeHtml(id)}" style="width:100%;margin-top:12px;color:var(--danger);">${c.revokePass}</button>`;
   }
   if (view === "passes" && canClearPassLog()) {
-    extra += `<button class="ghost" type="button" data-action="askDeletePass" data-pass-id="${escapeHtml(id)}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deletePass}</button>`;
+    extra += `<button class="ghost stack danger" type="button" data-action="askDeletePass" data-pass-id="${escapeHtml(id)}">${c.deletePass}</button>`;
   }
   openSheet(`
     <div class="card-title"><button type="button" data-action="closeSheet">${c.close}</button></div>

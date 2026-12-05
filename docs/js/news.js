@@ -14,7 +14,7 @@ function wireCard() {
     <div class="row-item">
       <img class="tile-wire" src="./WarriorsWire.png" alt="">
       <div><div class="t">${c.wire}</div><div class="s">${c.wireSub}</div></div>
-      <span class="chev">›</span>
+      <span class="chev" aria-hidden="true">›</span>
     </div>
   </a>`;
 }
@@ -89,7 +89,7 @@ function renderPosts() {
       <label class="sheet-field"><span>${c.newsStoryLabel}</span>
         <textarea id="newsStory" rows="4" maxlength="800"></textarea>
       </label>
-      <p class="error" id="newsComposeError"></p>
+      <p class="error" id="newsComposeError" role="alert"></p>
       <p class="ok hidden" id="newsComposeOk"></p>
       <button class="primary" type="button" data-action="publishNews" id="newsPublishBtn">${c.newsPublish}</button>
     </div>
@@ -105,8 +105,8 @@ function confirmDeleteNews(id) {
   openSheet(`
     <div class="card-title"><b>${c.deletePostTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.deletePostBody}</p>
-    <button class="primary" type="button" data-action="closeSheet">${c.close}</button>
-    <button class="ghost" type="button" data-action="deleteNews" data-news-id="${escapeHtml(id || "")}" style="width:100%;margin-top:8px;color:var(--danger);">${c.deletePost}</button>`);
+    <button class="primary" type="button" data-action="closeSheet">${c.cancel}</button>
+    <button class="ghost stack danger" type="button" data-action="deleteNews" data-news-id="${escapeHtml(id || "")}">${c.deletePost}</button>`);
 }
 async function deleteNewsPost(id) {
   if (!canPostNews() || !isManagedNewsPost(id)) return;
