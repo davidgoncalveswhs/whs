@@ -286,6 +286,8 @@ async function addressBlockCount(rawID) {
 async function saveAddressBlocks(list, blocks) {
   const done = (response) => {
     const row = response && Array.isArray(response.records) ? response.records[0] : null;
+    // Sign in with Apple ran out: the callers ask for it again rather than saying "try later".
+    if (isAuthError(null, row) || isAuthError(null, response)) throw Object.assign(new Error("APPLE"), { apple: true });
     return !!row && !row.serverErrorCode;
   };
   if (list.stale) {

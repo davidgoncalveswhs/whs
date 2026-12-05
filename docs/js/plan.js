@@ -18,6 +18,7 @@ const PLAN_CAPSTONE_STEPS = ["topic", "mentor", "proposal", "research", "product
 const PLAN_VIEWS = ["credits", "capstone", "nextyear", "locker", "myagenda"];
 const PLAN_HUB = "planning";
 const PLAN_EDITS_FIELD = "planEdits";
+const PLAN_KEPT_FIELDS = ["planAgendaTitle", "planAgendaDay", "planAgendaDetails", "planCourseQuery"];
 const PLAN_DEPARTMENTS = ["english", "math", "science", "socialStudies", "worldLanguage", "cte", "art", "music", "peHealth", "mll", "unified", "additional"];
 const PLAN_LEVEL_KEYS = { CP: "levelCP", H: "levelHonors", AP: "levelAP", ECE: "levelECE" };
 
@@ -193,17 +194,27 @@ function planEditable() {
   if (isGuestStudent()) return true;
   return isPairedStudent() && !!planState() && !!ckWebAuthToken();
 }
-// The study file was just read: take the edits still waiting for the app, unless this browser has newer ones.
-function adoptPlanPatch(stored) {
-  if (window._planDirty) return;
-  window._planPatch = parsePlanPatch(stored);
+// The study file was just read: what the page shows is the edits still waiting on the profile, plus
+// any made here that have not been sent yet. `savesBefore` is planSaveCount() from before the read
+// began: if a save finished since then, what was read is already out of date and is left alone.
+function planSaveCount() {
+  return window._planSaves || 0;
+}
+function adoptPlanPatch(stored, savesBefore) {
+  if (savesBefore !== undefined && savesBefore !== planSaveCount()) return;
+  window._planPatch = window._planUnsent ? mergePlanPatch(stored, window._planUnsent) : parsePlanPatch(stored);
 }
 function forgetPlanEdits() {
   clearTimeout(window._planSaveTimer);
+  window._planSaveTimer = null;
   window._planPatch = null;
+  window._planUnsent = null;
   window._planDirty = false;
+  window._planSaveAgain = false;
+  window._planSaves = planSaveCount() + 1;
   window._planStatus = "";
   window._planNotesOpen = {};
+  window._planDeptsOpen = null;
   dropPlanUndo();
   clearTimeout(window._planStatusTimer);
   paintPlanNotice();
@@ -227,16 +238,19 @@ function planStatusText() {
 function paintPlanNotice() {
   const node = document.getElementById("planStatus");
   if (!node) return;
-  const undo = window._planUndo;
-  const text = planStatusText() || (undo ? t().planRemoved : "");
   const onPlan = PLAN_VIEWS.includes(view);
-  document.getElementById("planStatusText").textContent = onPlan ? text : "";
+  const undo = onPlan ? window._planUndo : null;
+  // A change that did not save is said on every screen; the rest only on the planning screens.
+  const failed = ["failed", "apple", "appleFailed"].includes(window._planStatus) && isPairedStudent();
+  const text = onPlan || view === PLAN_HUB || failed ? planStatusText() || (undo ? t().planRemoved : "") : "";
+  document.getElementById("planStatusText").textContent = text;
   const button = document.getElementById("planUndoBtn");
-  button.textContent = onPlan && undo ? t().planUndo : "";
-  button.classList.toggle("hidden", !(onPlan && undo));
-  node.classList.toggle("hidden", !(onPlan && (text || undo)));
+  button.textContent = undo ? t().planUndo : "";
+  button.classList.toggle("hidden", !undo);
+  node.classList.toggle("hidden", !(text || undo));
 }
 // Remembers how to put back what was just removed, for a few seconds.
+// `patch` may be a function, so that what is put back is worked out from the plan as it then is.
 function offerPlanUndo(patch) {
   clearTimeout(window._planUndoTimer);
   window._planUndo = patch;
@@ -249,12 +263,21 @@ function dropPlanUndo() {
 }
 function planEdit(patch, soft) {
   const clean = parsePlanPatch(patch);
-  if (!clean || !planEditable()) return false;
+  if (!clean) return false;
+  if (!planEditable()) {
+    // Sign in with Apple ran out while the page was open: say so, and show the page as it now is.
+    if (isPairedStudent() && planState()) {
+      setPlanStatus("apple");
+      renderPlan();
+    }
+    return false;
+  }
   if (isGuestStudent()) {
     profile.plan = applyPlanPatch(guestPlan(), clean);
     storeProfile();
   } else {
     window._planPatch = mergePlanPatch(window._planPatch, clean);
+    window._planUnsent = mergePlanPatch(window._planUnsent, clean);
     window._planDirty = true;
     setPlanStatus("saving");
     clearTimeout(window._planSaveTimer);
@@ -264,25 +287,63 @@ function planEdit(patch, soft) {
   refreshPlanLines();
   return true;
 }
-// Sends the waiting edits to the student's own profile, locked with their web code.
-async function savePlanPatch() {
+// The edits still waiting on the profile for the app. The app empties them once it has applied
+// them, so reading first keeps this browser from sending an old change a second time.
+async function waitingPlanEdits(key, name) {
+  const looked = await lookupNamed([name]);
+  if (!looked || !looked.ok) throw new Error("read");
+  const stored = String(fieldValue(looked.records.get(name), "studySeal") || "");
+  if (stored.indexOf(SEAL_PREFIX) !== 0) return null;
+  return parsePlanPatch(await openSeal(key, stored, name, PLAN_EDITS_FIELD));
+}
+// Sends the edits not sent yet to the student's own profile, locked with their web code. One send
+// runs at a time; a change made meanwhile is sent right after.
+function savePlanPatch() {
   clearTimeout(window._planSaveTimer);
-  const patch = window._planPatch;
+  window._planSaveTimer = null;
+  if (window._planSaving) {
+    window._planSaveAgain = true;
+    return window._planSaving;
+  }
+  const run = sendPlanEdits().then((state) => {
+    window._planSaving = null;
+    if (!window._planSaveAgain) return state;
+    window._planSaveAgain = false;
+    return window._planUnsent ? savePlanPatch() : state;
+  });
+  window._planSaving = run;
+  return run;
+}
+async function sendPlanEdits() {
+  const unsent = window._planUnsent;
   const key = profile && profile.key;
-  if (!patch || !key || !isPairedStudent()) return "none";
+  if (!unsent || !key || !isPairedStudent()) return "none";
   try {
     const name = await profileRecordName(key);
+    if (!name) throw new Error("seal");
+    const patch = mergePlanPatch(await waitingPlanEdits(key, name), unsent) || unsent;
     const sealed = await sealText(key, JSON.stringify(Object.assign({ v: 1, at: Date.now() }, patch)), name, PLAN_EDITS_FIELD);
-    if (!name || String(sealed).indexOf(SEAL_PREFIX) !== 0) throw new Error("seal");
+    if (String(sealed).indexOf(SEAL_PREFIX) !== 0) throw new Error("seal");
     await restModify({ recordType: "WHSWebProfile", recordName: name, fields: { studySeal: { value: sealed } } }, "forceUpdate");
     if (!profile || profile.key !== key) return "none";
-    if (window._planPatch === patch) window._planDirty = false;
-    setPlanStatus("saved");
+    window._planSaves = planSaveCount() + 1;
+    if (window._planUnsent === unsent) {
+      window._planUnsent = null;
+      window._planDirty = false;
+      setPlanStatus("saved");
+    }
     return "saved";
   } catch (error) {
-    if (profile && profile.key === key) setPlanStatus(error && error.apple ? "apple" : "failed");
+    if (profile && profile.key === key) setPlanStatus(error && (error.apple || isAuthError(error)) ? "apple" : "failed");
     return "failed";
   }
+}
+// Changes that have not been sent (still waiting for the pause, or refused earlier) go now: when the
+// tab is put away, when the connection comes back, and after Sign in with Apple.
+function flushPlanEdits() {
+  if (!window._planUnsent || !isPairedStudent() || !ckWebAuthToken()) return;
+  if (window._planStatus !== "saving") setPlanStatus("saving");
+  savePlanPatch();
 }
 async function planAppleAction() {
   const ready = window._appleReady && ckWebAuthToken() && !window._appleNeedsRenew;
@@ -296,6 +357,8 @@ async function planAppleAction() {
   }
   renderPlan();
   if (!ok) setPlanStatus("appleFailed");
+  else if (window._planUnsent) flushPlanEdits();
+  else if (["apple", "appleFailed"].includes(window._planStatus)) setPlanStatus("");
 }
 
 // ---- Shared pieces ----
@@ -474,6 +537,7 @@ function nextYearPage(plan) {
   const c = t();
   const picker = planEditable() ? `<p class="section">${c.nextYearAdd}</p>
     <div class="card wide"><label class="sr-only" for="planCourseQuery">${c.nextYearSearch}</label><input id="planCourseQuery" type="search" placeholder="${escapeHtml(c.nextYearSearch)}" autocomplete="off" data-fk="course-query">
+      <p class="error" id="planCourseError" role="alert"></p>
       <div id="planCourseList" class="plan-courses"><p class="muted" style="margin:12px 0 0;">${c.loadingShort}</p></div></div>` : "";
   return planPage(`<div id="planNextYearTop">${nextYearTop(plan)}</div>${picker}
     ${schoolLinkCard(SCHOOL_PROGRAM_URL, c.programOfStudies, c.opensGoogleDoc)}`, c.nextYearFooter);
@@ -533,13 +597,23 @@ function renderPlan() {
     return;
   }
   // A button that was just pressed keeps the keyboard's place after the page is redrawn.
-  const focused = document.activeElement && node.contains(document.activeElement) ? document.activeElement.getAttribute("data-fk") : "";
+  const active = document.activeElement && node.contains(document.activeElement) ? document.activeElement : null;
+  const focused = active ? active.getAttribute("data-fk") : "";
+  // What is being typed stays typed: the box in use, and the forms that are only read when sent.
+  const typing = active && /^(INPUT|TEXTAREA)$/.test(active.tagName) && active.type !== "checkbox" ? { value: active.value, start: active.selectionStart, end: active.selectionEnd } : null;
+  const kept = {};
+  PLAN_KEPT_FIELDS.forEach((id) => { const box = document.getElementById(id); if (box && node.contains(box)) kept[id] = box.value; });
   const pages = { credits: creditsPage, capstone: capstonePage, nextyear: nextYearPage, locker: lockerPage, myagenda: agendaPage };
   node.innerHTML = pages[view](plan);
   if (focused) {
     const again = Array.from(node.querySelectorAll("[data-fk]")).find((item) => item.getAttribute("data-fk") === focused && !item.disabled);
     if (again) again.focus();
+    if (again && typing && again.tagName === active.tagName) {
+      again.value = typing.value;
+      try { again.setSelectionRange(typing.start, typing.end); } catch (_) {}
+    }
   }
+  Object.keys(kept).forEach((id) => { const box = document.getElementById(id); if (box && kept[id]) box.value = kept[id]; });
   if (view === "nextyear" && planEditable()) loadCourseCatalog();
 }
 
@@ -574,20 +648,38 @@ function paintCoursePicker() {
   }
   const query = ((document.getElementById("planCourseQuery") || {}).value || "").trim().toLowerCase();
   const chosen = new Set(plan.nextYear.map((row) => row.id));
-  const open = new Set(Array.from(node.querySelectorAll("details[open]")).map((item) => item.getAttribute("data-dept")));
+  const open = node.querySelector("details")
+    ? new Set(Array.from(node.querySelectorAll("details[open]")).map((item) => item.getAttribute("data-dept")))
+    : new Set(window._planDeptsOpen || []);
+  window._planDeptsOpen = Array.from(open);
+  const ticking = document.activeElement && node.contains(document.activeElement) ? document.activeElement.getAttribute("data-plan-course") : "";
   const groups = PLAN_DEPARTMENTS.map((dept) => [dept, window._courseCatalog.filter((course) => course.department === dept && courseMatches(course, query, plan.nextYearGrade))]).filter((group) => group[1].length);
   node.innerHTML = groups.length ? groups.map(([dept, courses]) => `<details class="plan-dept" data-dept="${dept}"${query || open.has(dept) ? " open" : ""}>
       <summary>${escapeHtml((c.planDepartments && c.planDepartments[dept]) || dept)} <span class="s">${courses.length}</span></summary>
       ${courses.map((course) => `<label class="plan-course"><input type="checkbox" data-plan-course="${escapeHtml(course.id)}"${chosen.has(course.id) ? " checked" : ""}>
         <span><span class="t">${escapeHtml(course.title)}</span><span class="s">${escapeHtml(["#" + course.code, planLevel(course.level), c.creditAmount(planCredits(course.credits), course.halfYear)].join(" · "))}</span>${course.prerequisite ? `<span class="s">${escapeHtml(c.coursePrerequisite(course.prerequisite))}</span>` : ""}</span></label>`).join("")}
     </details>`).join("") : `<p class="muted" style="margin:12px 0 0;">${c.nextYearNoMatch}</p>`;
+  if (ticking) {
+    const again = Array.from(node.querySelectorAll("[data-plan-course]")).find((item) => item.getAttribute("data-plan-course") === ticking);
+    if (again) again.focus();
+  }
 }
 function setCourseChosen(id, chosen) {
   const plan = planState();
   if (!plan) return;
   const course = (window._courseCatalog || []).find((row) => row.id === id);
   let list = plan.nextYear.filter((row) => row.id !== id);
-  if (chosen && course && list.length < PLAN_LIMITS.courses) list = list.concat([planCourseRow(course)]);
+  const full = document.getElementById("planCourseError");
+  if (full) full.textContent = "";
+  if (chosen && (!course || list.length >= PLAN_LIMITS.courses)) {
+    // Nothing was added: say why, and take the tick back off.
+    if (full && course) full.textContent = t().nextYearFull;
+    paintCoursePicker();
+    return;
+  }
+  if (chosen) list = list.concat([planCourseRow(course)]);
+  dropPlanUndo();
+  paintPlanNotice();
   // Only the top of the page is redrawn, so the open department and the scroll position stay put.
   if (!planEdit({ nextYear: list }, true)) return;
   if (isGuestStudent() || parsePlanPatch(window._planPatch)) {
@@ -604,8 +696,9 @@ function planClick(target) {
   const plan = planState();
   if (act === "apple") { planAppleAction(); return; }
   if (act === "undo") {
-    const back = window._planUndo;
+    const offered = window._planUndo;
     dropPlanUndo();
+    const back = typeof offered === "function" ? offered() : offered;
     if (back) planEdit(back);
     paintPlanNotice();
     return;
@@ -622,7 +715,17 @@ function planClick(target) {
     if (row) planEdit({ credits: { [id]: Math.min(Math.max(row.earned + Number(target.getAttribute("data-step")), 0), 12) } });
   }
   if (act === "step") planEdit({ capstone: { done: { [id]: !plan.capstone.done.includes(id) }, notes: {} } });
-  if (act === "courseRemove" && planEdit({ nextYear: plan.nextYear.filter((row) => row.id !== id) })) offerPlanUndo({ nextYear: plan.nextYear });
+  if (act === "courseRemove") {
+    const gone = plan.nextYear.find((row) => row.id === id);
+    // Undo puts back only this course, so courses picked in the meantime stay picked.
+    if (planEdit({ nextYear: plan.nextYear.filter((row) => row.id !== id) }) && gone) {
+      offerPlanUndo(() => {
+        const now = planState();
+        if (!now || now.nextYear.some((row) => row.id === gone.id) || now.nextYear.length >= PLAN_LIMITS.courses) return null;
+        return { nextYear: now.nextYear.concat([gone]) };
+      });
+    }
+  }
   if (act === "agendaRemove") {
     const row = plan.agenda.find((item) => item.id === id);
     if (planEdit({ agenda: { add: [], remove: [id] } }) && row) offerPlanUndo({ agenda: { add: [row], remove: [] } });
@@ -640,6 +743,7 @@ function planClick(target) {
       if (error) error.textContent = t().agendaFull;
       return;
     }
+    ["planAgendaTitle", "planAgendaDay", "planAgendaDetails"].forEach((field) => { const box = document.getElementById(field); if (box) box.value = ""; });
     planEdit({ agenda: { add: [{ id: planNewId(), title, details, day }], remove: [] } });
   }
 }

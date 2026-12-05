@@ -796,7 +796,8 @@ function startLearnQuiz(setId) {
   };
   loadLearnOptions();
   window._studyMode = { type: "learn" };
-  window._studyTitle = t()[set.nameKey] || "";
+  // Looked up when shown, so it follows a change of language.
+  window._studyTitle = () => t()[set.nameKey] || "";
   show("study");
   renderStudy();
 }
@@ -882,7 +883,11 @@ function openResource(classID, resourceID) {
   window._classID = classID;
   const course = classById(classID);
   const resource = resourcesFor(course || { category: "" }).find((item) => item.id === resourceID);
-  window._studyTitle = (resource && resource.title) || "";
+  // Looked up when shown, so a built-in title follows a change of language.
+  window._studyTitle = () => {
+    const again = resourcesFor(classById(classID) || { category: "" }).find((item) => item.id === resourceID);
+    return (again && again.title) || "";
+  };
   window._studyHome = window._studyTitle;
   if (!resource || resource.kind === "phone") {
     window._studyMode = { type: "phone" };
@@ -917,17 +922,22 @@ async function loadStudy() {
     if (view === "class") renderClassDetail();
     return;
   }
+  const key = profile.key;
+  const saves = planSaveCount();
   try { await ensureCloud(); } catch (_) {}
   try {
     const secrets = await ownProfileSecrets();
+    if (!profile || profile.key !== key) return;
+    const shown = JSON.stringify(planState());
     window._study = parseStudy(secrets.study);
-    adoptPlanPatch(secrets.planEdits);
+    adoptPlanPatch(secrets.planEdits, saves);
     applyClassTile();
     if (view === "classes") renderClasses();
     if (view === "class") renderClassDetail();
     if (view === "study") renderStudy();
     if (view === "gpa") renderGpa();
-    renderPlan();
+    // Redrawn only when something changed, so a box being typed in is left alone.
+    if (JSON.stringify(planState()) !== shown) renderPlan();
     refreshPlanLines();
   } catch (error) {
     const node = document.getElementById("view-classes");

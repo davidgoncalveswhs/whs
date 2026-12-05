@@ -685,13 +685,18 @@ function checkStudentIdle() {
   if (idleDays > DEVICE_KEY_IDLE_DAYS) signOutThisDevice("");
 }
 setInterval(checkStudentIdle, 60000);
+window.addEventListener("pagehide", () => { if (window._planSaveTimer) flushPlanEdits(); });
+window.addEventListener("online", () => { if (window._planStatus === "failed") flushPlanEdits(); });
 document.addEventListener("visibilitychange", () => {
   // Hide the web code again when the student switches away from this tab or app.
   if (document.visibilityState !== "visible") {
     if (window._webCodeShown) setWebCodeShown(false);
+    // A planning change still waiting for its pause is sent before the tab is put away.
+    if (window._planSaveTimer) flushPlanEdits();
     return;
   }
   checkStudentIdle();
+  if (window._planStatus === "failed") flushPlanEdits();
   syncStaffRoleFromCloud().catch(() => {});
 });
 setInterval(() => {

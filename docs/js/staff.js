@@ -939,7 +939,7 @@ function applyChrome() {
   const screenTitles = {
     news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
     passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, gpa: c.gpaEstimator, credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda, planning: c.morePlanning, mypasses: c.passesTile,
-    swipe: c.swipe, classes: c.classes, class: c.classes, study: window._studyTitle || c.classes
+    swipe: c.swipe, classes: c.classes, class: c.classes, study: (typeof window._studyTitle === "function" ? window._studyTitle() : window._studyTitle) || c.classes
   };
   const screenTitle = (signedIn() && screenTitles[view]) || "";
   hello.textContent = screenTitle || greeting(name);

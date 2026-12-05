@@ -529,7 +529,6 @@ function confirmSignOutOnly() {
     <button class="ghost" type="button" data-action="closeSheet" style="width:100%;margin-top:8px;">${c.signOutCancel}</button>`);
 }
 function signOutThisDevice(message) {
-  if (typeof forgetPlanEdits === "function") forgetPlanEdits();
   closeSheet();
   forgetLocalProfile();
   applyAvatar("");
@@ -647,6 +646,8 @@ window.addEventListener("storage", (event) => {
 });
 function forgetLocalProfile(fromOtherTab) {
   profileSession += 1;
+  // Planning changes not sent yet belong to the student who is leaving.
+  if (typeof forgetPlanEdits === "function") forgetPlanEdits();
   window._webStudentID = null;
   window._addrSetup = null;
   try { localStorage.removeItem("whsSeenPasses"); } catch (_) {}
