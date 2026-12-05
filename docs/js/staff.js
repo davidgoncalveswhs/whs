@@ -112,6 +112,7 @@ function auditActionLabel(action) {
     view_audit: c.auditViewAudit,
     delete_pass: c.auditDelete,
     remove_address: c.auditRemoveAddress,
+    register_address: c.auditRegisterAddress,
     lift_address_block: c.auditLiftAddressBlock
   })[action] || action;
 }
@@ -538,9 +539,88 @@ function studentIDStateText(state) {
   if (state === "unknown") return c.studentIdUnknown;
   return state === "none" ? c.studentIdNone : "";
 }
+// Without Apple sign-in a student can't save to the school database, so a staff member registers
+// the ID for them using the one-time setup code shown here (see claimAddressGrant in passes.js).
+const SETUP_CODE_MINUTES = 15;
+function currentSetupCode(fresh) {
+  const now = Date.now();
+  const kept = window._addrSetup;
+  if (!fresh && kept && kept.key === profile.key && now - kept.at < SETUP_CODE_MINUTES * 60 * 1000) return kept.code;
+  window._addrSetup = { code: makeWebUnlockKey(), key: profile.key, at: now };
+  return window._addrSetup.code;
+}
+function staffHelpStudentIDCard(known) {
+  const c = t();
+  const registered = known === "registered";
+  const code = registered ? "" : currentSetupCode(false);
+  setTimeout(watchSetupCode, 0);
+  return `<div class="card wide" id="studentIdSetup">
+      <div class="t">${c.studentIdTitle}</div>
+      <p class="muted" style="margin:6px 0 10px;">${registered ? c.studentIdRegistered : c.studentIdStaffBody}</p>
+      ${registered ? "" : `<div class="s web-code" id="setupCodeValue" style="margin:0 0 6px;">${escapeHtml(formatWebKey(code))}</div>
+      <p class="muted" id="setupCodeState" role="status" style="margin:0 0 10px;">${c.studentIdWaiting}</p>`}
+      <p class="error" id="studentIdError" role="alert"></p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${registered
+          ? `<button class="ghost" type="button" data-action="newSetupCode">${c.studentIdRegisterAgain}</button>`
+          : `<button class="ghost" type="button" data-action="checkSetupCode" id="checkSetupCode">${c.studentIdCheckNow}</button>
+        <button class="ghost" type="button" data-action="newSetupCode">${c.studentIdNewCode}</button>`}
+      </div>
+    </div>`;
+}
+// Looks for the staff member's answer every few seconds while the code is on screen.
+async function checkSetupCode(manual) {
+  const setup = window._addrSetup;
+  const line = document.getElementById("setupCodeState");
+  if (!setup || !profile || setup.key !== profile.key || !line || window._setupCodeBusy) return;
+  const c = t();
+  if (Date.now() - setup.at >= SETUP_CODE_MINUTES * 60 * 1000) {
+    line.textContent = c.studentIdCodeExpired;
+    return;
+  }
+  window._setupCodeBusy = true;
+  let result = "unavailable";
+  try { result = await claimAddressGrant(setup.code); } catch (_) { result = "unavailable"; }
+  window._setupCodeBusy = false;
+  if (!profile || window._addrSetup !== setup) return;
+  if (result === "claimed") {
+    window._addrSetup = null;
+    window._webStudentID = { key: profile.key, state: "registered" };
+    window._studentPassUsable = [];
+    if (view === "more") renderMore();
+    return;
+  }
+  if (document.getElementById("setupCodeState") === line) {
+    line.textContent = result === "unavailable" ? c.studentIdUnknown : (manual ? c.studentIdNotYet : c.studentIdWaiting);
+  }
+}
+function watchSetupCode() {
+  clearInterval(window._setupCodeTimer);
+  if (!document.getElementById("setupCodeState")) return;
+  window._setupCodeTimer = setInterval(() => {
+    if (!document.getElementById("setupCodeState") || !window._addrSetup) { clearInterval(window._setupCodeTimer); return; }
+    if (!document.hidden) checkSetupCode(false);
+  }, 5000);
+}
+function newSetupCode() {
+  if (!profile || !isGuestStudent()) return;
+  // Asking again gives up the key staff left in this browser: the new registration replaces it.
+  forgetLocalAddress();
+  window._webStudentID = { key: profile.key, state: "none" };
+  currentSetupCode(true);
+  if (view === "more") renderMore();
+}
 function guestStudentIDCard() {
   const c = t();
   if (!isGuestStudent() || !hasWebKey()) return "";
+  // Signed in with Apple and saved on the school site: the student registers the ID themself.
+  // Otherwise (no Apple Account needed) a staff member does it with the setup code.
+  const selfServe = !!ckWebAuthToken() && !!profile.cloudSaved && !localAddressAccess();
+  if (!selfServe) {
+    const kept = localAddressAccess() ? "registered" : "none";
+    if (kept === "registered") setTimeout(paintStudentIDState, 0);
+    return staffHelpStudentIDCard(kept);
+  }
   const known = window._webStudentID && window._webStudentID.key === profile.key ? window._webStudentID.state : "";
   setTimeout(paintStudentIDState, 0);
   return `<div class="card wide">
@@ -564,10 +644,63 @@ function showStudentIDState(state) {
   if (remove) remove.hidden = state !== "registered";
 }
 async function paintStudentIDState() {
-  if (!document.getElementById("studentIdState") || !profile || window._studentIdBusy) return;
+  if (!profile || window._studentIdBusy) return;
   const key = profile.key;
+  if (document.getElementById("studentIdSetup")) {
+    // Registered by staff: if an administrator has since removed it, go back to showing a code.
+    const had = !!localAddressAccess();
+    await webStudentIDState();
+    if (profile && profile.key === key && had && !localAddressAccess() && view === "more") renderMore();
+    return;
+  }
+  if (!document.getElementById("studentIdState")) return;
   const state = await webStudentIDState();
   if (profile && profile.key === key && !window._studentIdBusy) showStudentIDState(state);
+}
+// The staff form on the Issue a Pass screen.
+function staffRegisterCard() {
+  const c = t();
+  return `<div class="card wide">
+      <div class="t">${c.staffRegTitle}</div>
+      <p class="muted" style="margin:6px 0 10px;">${c.staffRegBody}</p>
+      <label class="sheet-field"><span>${c.staffRegID}</span><input id="regStudentID" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"></label>
+      <label class="sheet-field"><span>${c.staffRegName}</span><input id="regStudentName" autocomplete="off" spellcheck="false" maxlength="80"></label>
+      <label class="sheet-field"><span>${c.staffRegCode}</span><input id="regSetupCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="14" placeholder="XXXXX-XXXXX"></label>
+      <p class="error" id="staffRegError" role="alert"></p>
+      <button class="primary" type="button" data-action="staffRegisterId" id="staffRegisterId">${c.staffRegButton}</button>
+    </div>`;
+}
+async function staffRegisterAction() {
+  if (window._staffRegBusy || !canIssuePass()) return;
+  const c = t();
+  const value = (id) => String((document.getElementById(id) || {}).value || "").trim();
+  const err = document.getElementById("staffRegError");
+  const button = document.getElementById("staffRegisterId");
+  const show = (text, good) => { if (err) { err.className = good ? "ok" : "error"; err.textContent = text; } };
+  if (!addrValidID(value("regStudentID")) || !value("regStudentName") || normalizeCode(value("regSetupCode")).length !== 10) {
+    show(c.staffRegNeedFields, false);
+    return;
+  }
+  // Opened now, while this is still the click, in case Apple has to be asked again.
+  const renewWindow = window._appleReady && !window._appleNeedsRenew ? null : window.open("", "whsAppleRenew", "width=640,height=720");
+  window._staffRegBusy = true;
+  if (button) { button.disabled = true; button.textContent = c.studentIdWorking; }
+  show("", false);
+  let result = { state: "unavailable" };
+  try {
+    await ensureCloud();
+    result = (await ensureSavedStaffSession(renewWindow))
+      ? await staffRegisterStudentID(value("regStudentID"), value("regStudentName"), value("regSetupCode"))
+      : { state: "needsApple" };
+  } catch (_) { result = { state: "unavailable" }; }
+  window._staffRegBusy = false;
+  if (button) { button.disabled = false; button.textContent = c.staffRegButton; }
+  const done = result.state === "registered";
+  if (done) ["regStudentID", "regStudentName", "regSetupCode"].forEach((id) => { const node = document.getElementById(id); if (node) node.value = ""; });
+  show({
+    registered: c.staffRegDone, invalid: c.staffRegNeedFields, taken: c.staffRegTaken, blocked: c.staffRegBlocked,
+    needsApple: c.staffRegNeedApple, notStaff: c.staffRegNotStaff, noKeys: c.staffRegNoKeys
+  }[result.state] || c.staffRegFail, done);
 }
 async function studentIDAction(remove) {
   if (window._studentIdBusy || !profile) return;

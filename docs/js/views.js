@@ -926,7 +926,9 @@ function renderIssuePass() {
       <p class="ok hidden" id="issuePassOk"></p>
       <button class="primary" type="button" data-action="issuePass" id="issuePassBtn">${c.issuePass}</button>
     </div>
+    ${staffRegisterCard()}
   </div>`;
+  cleanUpAddressGrants(false);
   window._issuePassKind = "flex";
   bindPassSignaturePad();
 }

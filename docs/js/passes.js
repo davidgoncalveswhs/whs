@@ -565,6 +565,14 @@ async function removeWebStudentID() {
 }
 // "registered", "none", or "unknown" when it couldn't be checked.
 async function webStudentIDState() {
+  const local = localAddressAccess();
+  if (local) {
+    // An administrator may have removed the registration since: then the key is no use.
+    let matches = null;
+    try { matches = await addressCardMatches(local); } catch (_) { matches = null; }
+    if (matches === false) forgetLocalAddress();
+    else return "registered";
+  }
   if (!isGuestStudent() || !hasWebKey() || !profile.cloudSaved) return "none";
   try {
     const own = await ownAddressProfile(usableCode(profile.key));
@@ -600,6 +608,149 @@ async function refreshWebAddressName(access, sealedNames, school) {
   } catch (_) {
   } finally {
     window._addrRefreshBusy = false;
+  }
+}
+// ---- Registration by staff, for students who don't sign in with Apple ----
+// Only a signed-in Apple Account can save to the school database, so a student without one can't
+// publish an address card. A staff member does it for them: they check the student's ID card, make
+// the student's key pair, publish the card, and leave the private key in a "grant" record locked
+// with a one-time setup code shown on the student's screen. The student's browser reads the grant
+// (reading needs no sign-in), keeps the key inside its locally sealed profile, and the staff
+// device deletes the grant a few minutes later. WHSPassAddressCloud.staffRegister is the app's side.
+const ADDR_GRANT_KEPT_MS = 10 * 60 * 1000;
+async function addrGrantRecordName(setupCode) {
+  const tag = await privateCodeTag(normalizeCode(setupCode));
+  return tag ? "addrgrant.v1." + tag : "";
+}
+// The key this browser was given by staff, from the locally sealed profile. Null when there is none.
+function localAddressAccess() {
+  if (!profile || !isGuestStudent()) return null;
+  return addrAccessFrom({ addr: profile.passAddress });
+}
+function forgetLocalAddress() {
+  if (!profile || !profile.passAddress) return;
+  delete profile.passAddress;
+  storeProfile();
+}
+// True when the published card for `access` carries its key. Null when that couldn't be checked.
+async function addressCardMatches(access) {
+  const cardName = addrCardRecordName(access.tag);
+  const looked = await lookupNamed([cardName]);
+  if (!looked.ok) return null;
+  const record = looked.records.get(cardName);
+  if (!record || String(record.recordType || "") !== "WHSWebProfile") return false;
+  const card = await addrReadCard(fieldValue(record, "nameSeal"), access.tag);
+  return !!card && card.enc === access.pub;
+}
+// The student's side: looks for the grant staff left under this setup code and keeps its key.
+// Returns "claimed", "waiting" (nothing there yet) or "unavailable" (couldn't check).
+async function claimAddressGrant(setupCode) {
+  const code = normalizeCode(setupCode);
+  const owner = profile;
+  const session = profileSession;
+  if (!owner || code.length !== 10) return "waiting";
+  try {
+    const name = await addrGrantRecordName(code);
+    const looked = await lookupNamed([name]);
+    if (!looked.ok) return "unavailable";
+    const record = looked.records.get(name);
+    // Only staff can make WHSTeacherPass records, so anything else under this name is ignored.
+    if (!record || String(record.recordType || "") !== PASS_TYPE) return "waiting";
+    if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_GRANT_KIND) return "waiting";
+    const sealed = String(fieldValue(record, "dates") || "");
+    if (sealed.indexOf("whs1.") !== 0) return "waiting";
+    let access = null;
+    try { access = addrAccessFrom({ addr: JSON.parse((await openSeal(code, sealed)) || "null") }); } catch (_) { access = null; }
+    if (!access) return "waiting";
+    // The key is only kept once the card teachers will find really carries it.
+    const matches = await addressCardMatches(access);
+    if (matches === null) return "unavailable";
+    if (!matches) return "waiting";
+    if (!sameSession(session) || profile !== owner) return "waiting";
+    profile.passAddress = { tag: access.tag, key: access.key, pub: access.pub };
+    await storeProfile();
+    forgetCodeKey(code);
+    return "claimed";
+  } catch (_) {
+    return "unavailable";
+  }
+}
+// Grants this staff browser wrote and hasn't deleted yet: [{ name, at }].
+function pendingAddressGrants() {
+  try {
+    const list = JSON.parse(localStorage.getItem("whsAddrGrants") || "[]");
+    return Array.isArray(list) ? list.filter((item) => item && typeof item.name === "string" && Number(item.at) > 0) : [];
+  } catch (_) { return []; }
+}
+function storePendingAddressGrants(list) {
+  try {
+    if (list.length) localStorage.setItem("whsAddrGrants", JSON.stringify(list.slice(-40)));
+    else localStorage.removeItem("whsAddrGrants");
+  } catch (_) {}
+}
+// Deletes the grants that have had their ten minutes. A grant holds a student's key locked with a
+// short code that was shown on a screen, so it is never left in the database.
+async function cleanUpAddressGrants(all) {
+  if (!ckWebAuthToken()) return;
+  const list = pendingAddressGrants();
+  const due = list.filter((item) => all || Date.now() - item.at >= ADDR_GRANT_KEPT_MS);
+  if (!due.length) return;
+  const gone = (await deleteOwnRecords(due.map((item) => item.name))) ? due : [];
+  storePendingAddressGrants(pendingAddressGrants().filter((item) => !gone.some((done) => done.name === item.name)));
+}
+// The staff side. Returns { state }, one of "registered", "invalid", "taken" (someone else
+// registered this ID; an administrator removes it in the app), "blocked", "needsApple",
+// "notStaff", "noKeys" or "unavailable".
+async function staffRegisterStudentID(rawID, studentName, setupCode) {
+  const code = normalizeCode(setupCode);
+  const name = addrCleanName(studentName);
+  if (!canIssuePass() || !addrValidID(rawID) || code.length !== 10 || !name) return { state: "invalid" };
+  if (!ckWebAuthToken()) return { state: "needsApple" };
+  const session = profileSession;
+  try {
+    try { await requireEnrolledStaff(); } catch (error) {
+      return { state: error && error.apple ? "needsApple" : error && error.staff ? "notStaff" : "unavailable" };
+    }
+    await cleanUpAddressGrants(false);
+    const tag = await addrTag(rawID);
+    const cardName = addrCardRecordName(tag);
+    const blockName = addrBlockRecordName(tag);
+    const grantName = await addrGrantRecordName(code);
+    if (!tag || !grantName) return { state: "invalid" };
+    const looked = await lookupNamed([cardName, blockName, grantName]);
+    if (!looked.ok) return { state: "unavailable" };
+    let me = "";
+    try { me = await ckUserRecordName(); } catch (_) { me = ""; }
+    if (!me) return { state: "unavailable" };
+    if (addrBlockedCreators(looked.records.get(blockName), tag).includes(me)) return { state: "blocked" };
+    // A card another account made can't be replaced from here (CloudKit refuses it too).
+    const existing = looked.records.get(cardName) || null;
+    if (existing && String((existing.created && existing.created.userRecordName) || "") !== me) return { state: "taken" };
+    let school = null;
+    try { school = await addressSchoolKeys(); } catch (_) { school = null; }
+    if (!school) return { state: "noKeys" };
+    const encryption = await addrNewKeyPair(false);
+    const signing = await addrNewKeyPair(true);
+    const sealedName = await addrSeal(addrBytes(name), school.encryption.publicKey, addrNameContext(tag));
+    const card = sealedName ? await addrMakeCard(tag, encryption.publicKey, signing, sealedName) : "";
+    const grant = await sealText(code, JSON.stringify({
+      tag, key: addrToBase64(encryption.privateKey), pub: addrToBase64(encryption.publicKey)
+    }));
+    forgetCodeKey(code);
+    if (!card || String(grant).indexOf("whs1.") !== 0 || !sameSession(session)) return { state: "unavailable" };
+    await restModify({ recordType: "WHSWebProfile", recordName: cardName,
+      fields: { role: { value: ADDR_CARD_ROLE }, nameSeal: { value: card } } }, existing ? "forceUpdate" : "create");
+    // Noted before it is written, so it is cleaned up even if this page closes right after.
+    storePendingAddressGrants(pendingAddressGrants().filter((item) => item.name !== grantName).concat([{ name: grantName, at: Date.now() }]));
+    await restModify({ recordType: PASS_TYPE, recordName: grantName,
+      fields: { kind: { value: ADDR_GRANT_KIND }, dates: { value: grant } } }, looked.records.has(grantName) ? "forceUpdate" : "create");
+    setTimeout(() => { cleanUpAddressGrants(false); }, ADDR_GRANT_KEPT_MS + 5000);
+    auditLog("register_address", ["addr." + tag], 1);
+    return { state: "registered" };
+  } catch (error) {
+    if (error && (error.apple || isAuthError(error))) return { state: "needsApple" };
+    const text = [error && error.code, error && error.message, error && error.reason].filter(Boolean).join(" ");
+    return { state: /EXISTS|CONFLICT|ACCESS_DENIED|PERMISSION|NOT_AUTHORIZED|FORBIDDEN/i.test(text) ? "taken" : "unavailable" };
   }
 }
 // Pass IDs sent to this student's address, each with the one-time keys that opened for it.
@@ -914,7 +1065,8 @@ async function loadStudentPasses() {
     const profiles = await restLookupExact([profileName, await webPassLinkName(key)].concat(await studentInboxNames(key)));
     // Passes sent to the student's ID number, plus any older ones that were locked with the web code.
     const ownProfile = profiles.find((record) => String(record.recordName || "") === profileName);
-    const addressed = await addressedPassKeys(ownProfile ? await studentAddressAccess(ownProfile, key) : null);
+    // The key is in the profile on the school site, or (registered by staff) in this browser.
+    const addressed = await addressedPassKeys((ownProfile ? await studentAddressAccess(ownProfile, key) : null) || localAddressAccess());
     // Inbox slots and pass links count only when staff made them (their record type shows that).
     const ids = [...new Set(profiles.filter((record) => record === ownProfile || String(record.recordType || "") === PASS_TYPE)
       .flatMap((record) => parsePassIDs(fieldValue(record, "passIDs")))

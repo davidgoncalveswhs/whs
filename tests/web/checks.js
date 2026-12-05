@@ -251,6 +251,102 @@ window.runWhsChecks = async function runWhsChecks() {
       restore();
     }
 
+    // A staff member registers the ID of a student who has no Apple Account.
+    {
+      const cloud = new Map();
+      let who = "_teacher";
+      const put = (record, owner) => cloud.set(record.recordName, { ...record, created: { userRecordName: owner, timestamp: Date.now() } });
+      const useCloud = () => {
+        stub("ensureCloud", async () => {});
+        stub("ckUserRecordName", async () => who);
+        stub("requireEnrolledStaff", async () => "teacher");
+        stub("auditLog", async () => {});
+        stub("lookupNamed", async (names) => ({ ok: true, records: new Map(names.filter((n) => cloud.has(n)).map((n) => [n, cloud.get(n)])) }));
+        stub("restModify", async (record, op) => {
+          const there = cloud.get(record.recordName);
+          if (op === "create" && there) throw Object.assign(new Error("CONFLICT"), { code: "CONFLICT" });
+          if (there && there.created.userRecordName !== who) throw Object.assign(new Error("ACCESS_DENIED"), { code: "ACCESS_DENIED" });
+          if (there) there.fields = { ...there.fields, ...record.fields }; else put(record, who);
+          return cloud.get(record.recordName);
+        });
+        stub("restModifyOps", async (ops) => ({ records: ops.map((op) => {
+          const name = op.record.recordName;
+          if (!cloud.has(name)) return { recordName: name, serverErrorCode: "NOT_FOUND" };
+          cloud.delete(name);
+          return { recordName: name, deleted: true };
+        }) }));
+        stub("addressSchoolKeys", async () => addrSchool);
+        stub("storeProfile", async () => {});
+      };
+      const tag = addr.tag;
+      const cardName = addrCardRecordName(tag);
+      const setup = "QRSTU23456";
+      const grantName = await addrGrantRecordName(setup);
+      try { localStorage.removeItem("whsAddrGrants"); } catch (_) {}
+
+      // The student, not signed in with Apple, is waiting with a setup code.
+      asRole("student"); useCloud();
+      stub("ckWebAuthToken", () => "");
+      check(await claimAddressGrant(setup) === "waiting" && !localAddressAccess(), "nothing is picked up before staff register the ID");
+      show("more"); await sleep(80);
+      check(!!document.getElementById("setupCodeValue") && !document.getElementById("studentIdInput"), "a student who isn't signed in with Apple is shown a setup code, not a sign-in request");
+      clearInterval(window._setupCodeTimer);
+      restore();
+
+      // A teacher registers the ID.
+      asRole("teacher"); useCloud();
+      check((await staffRegisterStudentID(addr.id, "", setup)).state === "invalid" && (await staffRegisterStudentID(addr.id, "Ana Ruiz", "ABC")).state === "invalid", "staff registration needs a name and a full setup code");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "qrstu-23456")).state === "registered", "a staff member can register a student's ID with the setup code");
+      const made = cloud.get(cardName);
+      const madeCard = made ? await addrReadCard(fieldValue(made, "nameSeal"), tag) : null;
+      const grant = cloud.get(grantName);
+      check(!!madeCard && made.recordType === "WHSWebProfile" && fieldValue(made, "role") === "address", "staff registration publishes the same kind of address card");
+      const madeName = madeCard ? await addrOpen(madeCard.name, addrSchool.encryption.privateKey, addrSchool.encryption.publicKey, addrNameContext(tag)) : null;
+      check(!!madeName && new TextDecoder().decode(madeName) === "Ana Ruiz", "the name staff typed is the name teachers will see");
+      check(!!grant && grant.recordType === PASS_TYPE && fieldValue(grant, "kind") === "addrgrant" && String(fieldValue(grant, "dates")).indexOf("whs1.") === 0, "the student's key waits in a staff-made record, locked with the setup code");
+      check(![...cloud.values()].some((r) => { const text = JSON.stringify(r); return text.includes(addr.id) || text.includes(setup) || text.includes("Ana Ruiz"); }), "neither the ID number, the setup code nor the name is stored in the clear");
+      check(pendingAddressGrants().some((item) => item.name === grantName), "the staff browser remembers the grant so it can delete it");
+      restore();
+
+      // The student's browser picks the key up without signing in.
+      asRole("student"); useCloud();
+      stub("ckWebAuthToken", () => "");
+      check(await claimAddressGrant("AAAAA22222") === "waiting", "a wrong setup code picks up nothing");
+      put({ recordType: "WHSWebProfile", recordName: await addrGrantRecordName("BBBBB33333"), fields: { kind: { value: "addrgrant" }, dates: { value: fieldValue(grant, "dates") } } }, "_someone");
+      check(await claimAddressGrant("BBBBB33333") === "waiting", "a grant that staff didn't make is ignored");
+      check(await claimAddressGrant(setup) === "claimed", "the student's browser picks up its key with the setup code, without Apple sign-in");
+      const mine = localAddressAccess();
+      check(!!mine && mine.tag === tag && mine.pub === madeCard.enc, "the key the student holds is the one on the card");
+      const ticket = mine ? await addrMakeTicket(addr.passID, tag, "ABCDE23456", madeCard.encryptionKey, addrSchool) : null;
+      check(!!ticket && await addrOpenTicket(ticket, addr.passID, tag, mine.privateKey, mine.publicKey, addrSig) === "ABCDE23456", "a pass sent to a staff-registered ID opens for that student");
+      check(await webStudentIDState() === "registered", "the student's screen shows the ID as registered");
+      show("more"); await sleep(80);
+      check(!!document.getElementById("studentIdSetup") && !document.getElementById("setupCodeValue"), "once registered, the setup code is no longer shown");
+      // An administrator removes the registration: the browser stops treating its key as good.
+      const keptCard = cloud.get(cardName);
+      cloud.delete(cardName);
+      check(await webStudentIDState() === "none" && !localAddressAccess(), "a registration an administrator removed is dropped from the student's browser");
+      cloud.set(cardName, keptCard);
+      restore();
+
+      // Back on the staff side: other accounts can't replace it, the same one can, and the grant is deleted.
+      asRole("teacher"); useCloud();
+      who = "_other";
+      check((await staffRegisterStudentID(addr.id, "Someone Else", "CCCCC44444")).state === "taken", "a different account can't replace a registration");
+      who = "_teacher";
+      const before = fieldValue(cloud.get(cardName), "nameSeal");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "DDDDD55555")).state === "registered" && fieldValue(cloud.get(cardName), "nameSeal") !== before, "the staff member who registered an ID can register it again with a new code");
+      await cleanUpAddressGrants(true);
+      check(!cloud.has(grantName) && !cloud.has(await addrGrantRecordName("DDDDD55555")) && pendingAddressGrants().length === 0, "grants are deleted from the school database afterwards");
+      stub("ckWebAuthToken", () => "");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", setup)).state === "needsApple", "staff must be signed in to register a student");
+      stub("ckWebAuthToken", () => "test");
+      show("issuepass"); await sleep(80);
+      check(!!document.getElementById("regSetupCode") && !!document.getElementById("staffRegisterId"), "staff see the registration form on the Issue a Pass screen");
+      ["QRSTU23456", "AAAAA22222", "BBBBB33333", "CCCCC44444", "DDDDD55555"].forEach(forgetCodeKey);
+      restore(); show("home");
+    }
+
     // Each screen is titled with its own name, and a screen opened from a tab keeps that tab lit.
     {
       asRole("student"); showGate();

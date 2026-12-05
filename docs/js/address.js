@@ -7,6 +7,8 @@ const ADDR_CARD_ROLE = "address";
 const ADDR_SCHOOL_KEY_NAME = "whs-address-key";
 const ADDR_SCHOOL_KEY_KIND = "addrkey";
 const ADDR_BLOCK_KIND = "addrblock";
+// A key a staff member made for a student they registered, waiting to be picked up. See passes.js.
+const ADDR_GRANT_KIND = "addrgrant";
 const ADDR_SEALED_PREFIX = "whs4.";
 const ADDR_TAG_SALT = new TextEncoder().encode("whs-addr-v1");
 const ADDR_TAG_ROUNDS = 150000;
