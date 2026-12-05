@@ -7,13 +7,14 @@ const ADDR_CARD_ROLE = "address";
 const ADDR_SCHOOL_KEY_NAME = "whs-address-key";
 const ADDR_SCHOOL_KEY_KIND = "addrkey";
 const ADDR_BLOCK_KIND = "addrblock";
+const ADDR_BLOCKS_NAME = "whs-address-blocks";
+// How many card slots there are. Staff read every slot to find a student. Must match
+// WHSPassAddress.slotCount.
+const ADDR_SLOTS = 1500;
 // A key a staff member made for a student they registered, waiting to be picked up. See passes.js.
 const ADDR_GRANT_KIND = "addrgrant";
 const ADDR_SEALED_PREFIX = "whs4.";
-const ADDR_TAG_SALT = new TextEncoder().encode("whs-addr-v1");
-const ADDR_TAG_ROUNDS = 150000;
 const ADDR_SEAL_SALT = new TextEncoder().encode("whs-ecies-v1");
-const addrTagCache = new Map();
 
 function addrBytes(text) { return new TextEncoder().encode(String(text)); }
 function addrToBase64(bytes) {
@@ -61,29 +62,25 @@ function addrValidID(raw) {
 function addrIsTag(value) {
   return /^[0-9a-f]{32}$/.test(String(value || ""));
 }
-// The 32-character tag used in record names for this ID. Record names never contain the ID itself.
-async function addrTag(rawID) {
-  const id = addrCompactID(rawID);
-  if (!addrValidID(id)) return "";
-  if (addrTagCache.has(id)) return addrTagCache.get(id);
-  const material = await crypto.subtle.importKey("raw", addrBytes(id), "PBKDF2", false, ["deriveBits"]);
-  const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", hash: "SHA-256", salt: ADDR_TAG_SALT, iterations: ADDR_TAG_ROUNDS }, material, 128);
-  const tag = Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, "0")).join("");
-  if (addrTagCache.size >= 8) addrTagCache.clear();
-  addrTagCache.set(id, tag);
-  return tag;
+// A new random tag. The tag names a student's inbox slots and is signed into their card; it has
+// nothing to do with their ID number, so record names say nothing about who registered.
+function addrNewTag() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16))).map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-// The cache is keyed by the ID numbers a teacher typed, so it is emptied at sign-out.
-function addrForgetTags() {
-  addrTagCache.clear();
+// The slot a tag's card is kept in: its first eight digits modulo the slot count. Two tags can
+// share a slot; whoever registers picks a tag whose slot is free. -1 for a bad tag.
+function addrSlot(tag) {
+  return addrIsTag(tag) ? parseInt(tag.slice(0, 8), 16) % ADDR_SLOTS : -1;
 }
 function addrCardRecordName(tag) {
-  return addrIsTag(tag) ? "addr.v1." + tag : "";
+  const slot = addrSlot(tag);
+  return slot < 0 ? "" : "addr.v2." + slot;
 }
-// Where staff list the accounts whose registration of this ID an administrator removed.
-function addrBlockRecordName(tag) {
-  return addrIsTag(tag) ? "addrblock.v1." + tag : "";
+// Every card slot's record name. Staff read them all and open the ID sealed inside each card.
+function addrAllCardRecordNames() {
+  const names = [];
+  for (let i = 0; i < ADDR_SLOTS; i += 1) names.push("addr.v2." + i);
+  return names;
 }
 function addrInboxNames(tag) {
   if (!addrIsTag(tag)) return [];
@@ -184,46 +181,125 @@ async function addrVerify(signature, message, publicBytes) {
   }
 }
 
-function addrNameContext(tag) { return "whs-addr-name-v1|" + tag; }
-function addrCardMessage(tag, enc, sig, name) {
-  return ["whs-addr-card-v1", tag, enc, sig, name].join("|");
+// Names are typed by whoever registered the ID, so line breaks and invisible or text-direction
+// characters are taken out before a name is sealed or shown.
+function addrCleanName(text) {
+  return String(text || "").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 80);
 }
-// The card a student published, or null when it is malformed, was signed for a different ID, or was altered.
+function addrWhoContext(tag) { return "whs-addr-who-v2|" + tag; }
+// What is sealed into a card: the ID, a line break, the name, a line break, then spaces up to a
+// fixed length, so the size of a card doesn't give away how long the name is. Null for a bad ID.
+function addrWhoPlain(rawID, name) {
+  const id = addrCompactID(rawID);
+  if (!addrValidID(id)) return null;
+  const text = addrBytes(id + "\n" + addrCleanName(name) + "\n");
+  const out = new Uint8Array(Math.max(128, Math.ceil(text.length / 64) * 64)).fill(0x20);
+  out.set(text, 0);
+  return out;
+}
+function addrReadWho(plainBytes) {
+  let text = "";
+  try { text = new TextDecoder("utf-8", { fatal: true }).decode(plainBytes); } catch (_) { return null; }
+  const first = text.indexOf("\n");
+  const second = first < 0 ? -1 : text.indexOf("\n", first + 1);
+  if (second < 0) return null;
+  const id = text.slice(0, first);
+  if (!addrValidID(id) || id !== addrCompactID(id)) return null;
+  return { id, name: addrCleanName(text.slice(first + 1, second)) };
+}
+// "" on failure.
+async function addrSealWho(rawID, name, tag, schoolEncryptionPublic) {
+  const plain = addrIsTag(tag) ? addrWhoPlain(rawID, name) : null;
+  return plain ? addrSeal(plain, schoolEncryptionPublic, addrWhoContext(tag)) : "";
+}
+// { id, name } from a card, for staff. Null when it is empty or doesn't open with the school's key.
+async function addrOpenWho(sealed, tag, school) {
+  if (!sealed || !school) return null;
+  const plain = await addrOpen(sealed, school.encryption.privateKey, school.encryption.publicKey, addrWhoContext(tag));
+  return plain ? addrReadWho(plain) : null;
+}
+function addrCardMessage(tag, enc, sig, who) {
+  return ["whs-addr-card-v2", tag, enc, sig, who].join("|");
+}
+// The card someone published, or null when it is malformed, carries a different tag, or was altered.
+// With no tag given, any tag is accepted (the caller checks the slot; see addrReadSlotCard).
 async function addrReadCard(json, tag) {
   try {
-    if (!addrIsTag(tag)) return null;
+    if (tag !== undefined && !addrIsTag(tag)) return null;
     const card = JSON.parse(String(json || ""));
-    if (!card || card.v !== 1) return null;
-    // The app's decoder needs all four to be text, and "name" to be there even when it is empty.
-    if (["enc", "sig", "name", "s"].some((field) => typeof card[field] !== "string")) return null;
+    if (!card || card.v !== 2) return null;
+    // The app's decoder needs all five to be text, and "who" to be there even when it is empty.
+    if (["t", "enc", "sig", "who", "s"].some((field) => typeof card[field] !== "string")) return null;
+    if (!addrIsTag(card.t) || (tag !== undefined && card.t !== tag)) return null;
     const enc = addrFromBase64(card.enc);
     const signer = addrFromBase64(card.sig);
     if (!enc || enc.length !== 65 || !signer) return null;
     // 65 bytes aren't enough: it has to be a real P-256 point, or nothing could be encrypted to it.
     await crypto.subtle.importKey("raw", enc, { name: "ECDH", namedCurve: "P-256" }, false, []);
-    if (!(await addrVerify(card.s, addrCardMessage(tag, card.enc, card.sig, card.name), signer))) return null;
-    return { enc: card.enc, sig: card.sig, name: card.name, s: card.s, encryptionKey: enc };
+    if (!(await addrVerify(card.s, addrCardMessage(card.t, card.enc, card.sig, card.who), signer))) return null;
+    return { t: card.t, enc: card.enc, sig: card.sig, who: card.who, s: card.s, encryptionKey: enc };
   } catch (_) {
     return null;
   }
 }
-// A signed card for this ID, in the format WHSPassAddress.makeCard produces. "" on failure.
-async function addrMakeCard(tag, encryptionPublic, signing, sealedName) {
+// The card in a slot, whatever its tag. Null when it sits in a slot its tag doesn't belong to.
+async function addrReadSlotCard(json, recordName) {
+  const card = await addrReadCard(json);
+  return card && addrCardRecordName(card.t) === recordName ? card : null;
+}
+// A signed card for this tag, in the format WHSPassAddress.makeCard produces. "" on failure.
+async function addrMakeCard(tag, encryptionPublic, signing, sealedWho) {
   if (!addrIsTag(tag) || !encryptionPublic || encryptionPublic.length !== 65 || !signing) return "";
   const enc = addrToBase64(encryptionPublic);
   const sig = addrToBase64(signing.publicKey);
-  const name = String(sealedName || "");
-  const s = await addrSign(addrCardMessage(tag, enc, sig, name), signing.privateKey, signing.publicKey);
+  const who = String(sealedWho || "");
+  const s = await addrSign(addrCardMessage(tag, enc, sig, who), signing.privateKey, signing.publicKey);
   if (!s) return "";
-  const json = JSON.stringify({ v: 1, enc, sig, name, s });
+  const json = JSON.stringify({ v: 2, t: tag, enc, sig, who, s });
   // Read back the way a teacher's device will read it, so a card that wouldn't be accepted is never published.
   return (await addrReadCard(json, tag)) ? json : "";
 }
-// Changes whenever the name, the ID or the school's key does, so the name is sealed again then.
-async function addrNameStamp(name, tag, schoolEncryptionPublic) {
-  const text = [String(name || ""), tag, addrToBase64(schoolEncryptionPublic)].join("|");
+// Changes whenever the name, the ID or the school's key does, so they are sealed again then.
+async function addrWhoStamp(rawID, name, tag, schoolEncryptionPublic) {
+  const text = [addrCompactID(rawID), addrCleanName(name), tag, addrToBase64(schoolEncryptionPublic)].join("|");
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", addrBytes(text)));
   return Array.from(digest).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+// The block list: [{ u: account, i: ID }]. Anything malformed blocks nobody.
+function addrBlocksFrom(json) {
+  try {
+    const list = JSON.parse(String(json || ""));
+    if (!Array.isArray(list)) return [];
+    return list.filter((item) => item && typeof item.u === "string" && item.u && typeof item.i === "string"
+      && addrValidID(item.i) && item.i === addrCompactID(item.i)).map((item) => ({ u: item.u, i: item.i }));
+  } catch (_) {
+    return [];
+  }
+}
+function addrBlockedUsers(rawID, blocks) {
+  const id = addrCompactID(rawID);
+  return (blocks || []).filter((item) => item.i === id).map((item) => item.u);
+}
+// Picks the card passes go to when several claim one ID number: [{ tag, creator, createdAt }].
+// The account that claimed the ID first owns it; that account's newest card is the one used, so a
+// student who moves to a new phone isn't stuck with the old phone's card. Accounts an administrator
+// blocked from this ID don't count. Same rule as WHSPassAddress.winner. Null when nobody claims it.
+function addrWinner(claims, blockedUsers) {
+  const blocked = new Set(blockedUsers || []);
+  const owners = new Map();
+  (claims || []).filter((claim) => !blocked.has(claim.creator)).forEach((claim, index) => {
+    // A card with no known creator stands alone.
+    const key = claim.creator ? claim.creator : "?" + index;
+    const owner = owners.get(key) || { first: claim.createdAt, newest: claim };
+    if (claim.createdAt < owner.first) owner.first = claim.createdAt;
+    if (claim.createdAt > owner.newest.createdAt || (claim.createdAt === owner.newest.createdAt && claim.tag > owner.newest.tag)) owner.newest = claim;
+    owners.set(key, owner);
+  });
+  let best = null;
+  owners.forEach((owner) => {
+    if (!best || owner.first < best.first || (owner.first === best.first && owner.newest.tag < best.newest.tag)) best = owner;
+  });
+  return best ? { claim: best.newest, others: owners.size - 1 } : null;
 }
 
 // Ten characters from the same alphabet as a web code: each pass gets its own one-time key.

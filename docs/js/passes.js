@@ -241,20 +241,17 @@ async function addressSchoolKeys(refetch) {
   if (keys && sameSession(session)) window._addrSchoolKeys = { keys, at: Date.now() };
   return keys;
 }
-// The accounts staff have blocked from registering this ID, from the block record an administrator's
-// removal leaves behind. Empty unless the record is the staff-made kind and is for this ID.
-function addrBlockedCreators(record, tag) {
+// The block list an administrator's removals leave behind: [{ u: account, i: ID }]. It is sealed with
+// the staff key, so only staff can read which IDs are on it. A list counts only when CloudKit shows
+// administrators alone wrote it, as in the app: any teacher account could save a record under its
+// name. Empty when there is none, it isn't trusted, or it no longer opens. Null when that couldn't
+// be checked, which callers treat as "don't go ahead".
+async function addressBlocks() {
+  const looked = await lookupNamed([ADDR_BLOCKS_NAME]);
+  if (!looked.ok) return null;
+  const record = looked.records.get(ADDR_BLOCKS_NAME);
   if (!record || String(record.recordType || "") !== PASS_TYPE) return [];
   if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_BLOCK_KIND) return [];
-  if (String(fieldValue(record, "destination") || "") !== tag) return [];
-  return parsePassIDs(fieldValue(record, "passIDs"));
-}
-// As above, but a block only counts when CloudKit shows administrators alone wrote it, as in the
-// app: any teacher account could save a record under a block's name. Null when that couldn't be
-// checked, which callers treat as "don't go ahead".
-async function addrBlockedCreatorsChecked(record, tag) {
-  const listed = addrBlockedCreators(record, tag);
-  if (!listed.length) return [];
   const writers = [record.created && record.created.userRecordName, record.modified && record.modified.userRecordName]
     .map((user) => String(user || "")).filter(Boolean);
   if (!writers.length) return null;
@@ -263,12 +260,72 @@ async function addrBlockedCreatorsChecked(record, tag) {
     if (role.state === "error") return null;
     if (role.state !== "staff" || role.role !== "administrator") return [];
   }
-  return listed;
+  const stored = String(fieldValue(record, "dates") || "");
+  if (stored.indexOf(STAFF_BODY_PREFIX) !== 0) return [];
+  return addrBlocksFrom(await openStaffBody(stored));
 }
-// Names from an address card are typed by whoever registered the ID, so line breaks and invisible
-// or text-direction characters are taken out before a name is shown.
-function addrCleanName(text) {
-  return String(text || "").replace(/[\p{Cc}\p{Zl}\p{Zp}]/gu, " ").replace(/\p{Cf}/gu, "").replace(/\s+/g, " ").trim().slice(0, 80);
+// Every card staff can open, by ID number: Map of ID -> [{ record, card, name, creator, createdAt }].
+// Reading it means fetching every slot, so it is kept for a few minutes (in memory only, and
+// dropped at sign-out). Null when any slot couldn't be read.
+const ADDR_DIRECTORY_KEPT_MS = 5 * 60 * 1000;
+async function readAddressDirectory(school) {
+  const session = profileSession;
+  const names = addrAllCardRecordNames();
+  const chunks = [];
+  for (let start = 0; start < names.length; start += 150) chunks.push(names.slice(start, start + 150));
+  const parts = await Promise.all(chunks.map((chunk) => lookupNamed(chunk)));
+  if (parts.some((part) => !part.ok)) return null;
+  const records = parts.flatMap((part) => [...part.records.entries()]);
+  const entries = await Promise.all(records.map(async ([name, record]) => {
+    if (String(record.recordType || "") !== "WHSWebProfile") return null;
+    if (String(fieldValue(record, "role") || "").toLowerCase() !== ADDR_CARD_ROLE) return null;
+    const card = await addrReadSlotCard(fieldValue(record, "nameSeal"), name);
+    const who = card ? await addrOpenWho(card.who, card.t, school) : null;
+    if (!who) return null;
+    return {
+      record, card, id: who.id, name: who.name,
+      creator: String((record.created && record.created.userRecordName) || ""),
+      // CloudKit sets the creation time, so whoever registered the ID can't change it.
+      createdAt: Number(record.created && record.created.timestamp) || Number.MAX_SAFE_INTEGER
+    };
+  }));
+  const byID = new Map();
+  entries.filter(Boolean).forEach((entry) => {
+    if (!byID.has(entry.id)) byID.set(entry.id, []);
+    byID.get(entry.id).push(entry);
+  });
+  if (sameSession(session)) window._addrDirectory = { byID, at: Date.now() };
+  return byID;
+}
+// The cards claiming this ID. A miss is checked against a list no more than a few seconds old, so
+// a student who registered a moment ago is found. Null when it couldn't be read.
+async function addressClaims(rawID, school, fresh) {
+  const id = addrCompactID(rawID);
+  const kept = window._addrDirectory;
+  const age = kept ? Date.now() - kept.at : Infinity;
+  if (!fresh && kept && age < ADDR_DIRECTORY_KEPT_MS && (kept.byID.get(id) || []).length) return kept.byID.get(id);
+  if (!fresh && kept && age < 15000) return kept.byID.get(id) || [];
+  const read = await readAddressDirectory(school);
+  return read ? (read.get(id) || []) : null;
+}
+function addressClaimList(entries) {
+  return entries.map((entry) => ({ tag: entry.card.t, creator: entry.creator, createdAt: entry.createdAt }));
+}
+// A new tag whose card slot is empty. "" when none was found or it couldn't be checked.
+async function addrFreeTag() {
+  for (let round = 0; round < 4; round += 1) {
+    const tags = new Map();
+    for (let i = 0; i < 24; i += 1) {
+      const tag = addrNewTag();
+      tags.set(addrCardRecordName(tag), tag);
+    }
+    const looked = await lookupNamed([...tags.keys()]);
+    if (!looked.ok) return "";
+    for (const [name, tag] of tags) {
+      if (!looked.records.has(name)) return tag;
+    }
+  }
+  return "";
 }
 function addrNameWords(text) {
   return String(text || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -297,6 +354,7 @@ function issuePassConfirmText(c, found, typedName, now) {
     lines.push((recent ? c.issuePassRegisteredRecently : c.issuePassRegisteredOn).replace("{date}", () => day));
   }
   if (found && found.staffMade) lines.push(c.issuePassStaffMade);
+  if (found && found.otherClaims > 0) lines.push(c.issuePassOtherClaims);
   if (!name) lines.push(c.issuePassWarnNoName);
   else if (addrNamesDiffer(name, typed)) {
     lines.push(c.issuePassWarnNameDiffers.replace("{typed}", () => typed).replace("{name}", () => name));
@@ -304,50 +362,46 @@ function issuePassConfirmText(c, found, typedName, now) {
   lines.push(c.issuePassConfirmAsk);
   return lines.join("\n\n");
 }
-// Finds the student who registered this ID number. The name comes from their address card and
-// can only be read by staff; the teacher checks it before the pass is sent.
+// Finds the card passes for this ID number go to. Staff only: it takes the school's keys to read
+// which card claims which ID. The name comes from the card; the teacher checks it before the pass
+// is sent. When several accounts claim one ID the earliest registration is used (see addrWinner).
 async function lookupPassAddress(studentID) {
-  const tag = await addrTag(studentID);
-  if (!tag) return { state: "invalid" };
-  const name = addrCardRecordName(tag);
-  const blockName = addrBlockRecordName(tag);
-  const looked = await lookupNamed([name, blockName]);
+  if (!addrValidID(studentID)) return { state: "invalid" };
+  const id = addrCompactID(studentID);
+  const kept = !!window._addrSchoolKeys;
+  let school = await addressSchoolKeys();
+  if (!school) return { state: "error" };
   // "error" means it couldn't be checked, which is not the same as nobody having registered the ID.
-  if (!looked.ok) return { state: "error" };
-  const record = looked.records.get(name);
-  if (!record) return { state: "missing" };
-  // An administrator removed this account's registration of this ID: it stays removed even if the
-  // same account registers again.
-  const blocked = await addrBlockedCreatorsChecked(looked.records.get(blockName), tag);
-  const creator = String((record.created && record.created.userRecordName) || "");
-  if (!blocked) return { state: "error", reason: "blocked-unknown" };
-  if (blocked.length) {
-    // Without the creator there is no telling whether this is the blocked registration, so don't send.
-    if (!creator) return { state: "error", reason: "blocked-unknown" };
-    if (blocked.includes(creator)) return { state: "missing" };
-  }
-  if (String(record.recordType || "") !== "WHSWebProfile") return { state: "broken" };
-  if (String(fieldValue(record, "role") || "").toLowerCase() !== ADDR_CARD_ROLE) return { state: "broken" };
-  const card = await addrReadCard(fieldValue(record, "nameSeal"), tag);
-  if (!card) return { state: "broken" };
-  let studentName = "";
-  if (card.name) {
-    const open = (school) => (school
-      ? addrOpen(card.name, school.encryption.privateKey, school.encryption.publicKey, addrNameContext(tag))
-      : null);
-    const kept = !!window._addrSchoolKeys;
-    let opened = await open(await addressSchoolKeys());
+  let claims = await addressClaims(id, school, false);
+  if (claims && !claims.length && kept) {
     // The school's keys may have been replaced since this page read them: read them again once.
-    if (!opened && kept) opened = await open(await addressSchoolKeys(true));
-    if (opened) studentName = addrCleanName(new TextDecoder().decode(opened));
+    const again = await addressSchoolKeys(true);
+    if (again && addrToBase64(again.encryption.publicKey) !== addrToBase64(school.encryption.publicKey)) {
+      school = again;
+      claims = await addressClaims(id, school, true);
+    }
   }
-  // CloudKit sets the creation time, so whoever registered the ID can't change it.
-  const registeredAt = Number(record.created && record.created.timestamp) || 0;
+  if (!claims) return { state: "error" };
+  if (!claims.length) return { state: "missing" };
+  // An administrator removed an account's registration of this ID: that account's cards for it
+  // don't count, even when it publishes one again.
+  const blocks = await addressBlocks();
+  if (!blocks) return { state: "error", reason: "blocked-unknown" };
+  const blocked = addrBlockedUsers(id, blocks);
+  // Without the creator there is no telling whether a card is the blocked registration, so don't send.
+  if (blocked.length && claims.some((entry) => !entry.creator)) return { state: "error", reason: "blocked-unknown" };
+  const winner = addrWinner(addressClaimList(claims), blocked);
+  const entry = winner ? claims.find((item) => item.card.t === winner.claim.tag) : null;
+  if (!entry) return { state: "missing" };
+  const registeredAt = entry.createdAt === Number.MAX_SAFE_INTEGER ? 0 : entry.createdAt;
   // A staff account made this card for a student who uses the website. Its key lives only in that
   // student's browser, so staff are told: if the browser was cleared, passes go nowhere.
   let staffMade = false;
-  if (creator) { try { staffMade = (await fetchStaffRole(creator)).state === "staff"; } catch (_) { staffMade = false; } }
-  return { state: "found", tag, encryptionKey: card.encryptionKey, name: studentName, registeredAt, staffMade };
+  if (entry.creator) { try { staffMade = (await fetchStaffRole(entry.creator)).state === "staff"; } catch (_) { staffMade = false; } }
+  return {
+    state: "found", tag: entry.card.t, encryptionKey: entry.card.encryptionKey, name: addrCleanName(entry.name),
+    registeredAt, staffMade, otherClaims: winner.others
+  };
 }
 // The inbox slots whose pass is revoked, cleared, or no longer there, so their place can go to a
 // new pass. A slot is only offered when that is known for sure; if it can't be checked, none are.
@@ -437,7 +491,7 @@ async function studentAddressAccess(record, code) {
     const names = JSON.parse((await openSeal(code, fieldValue(record, "nameSeal"))) || "null");
     const access = addrAccessFrom(names);
     if (!access) return null;
-    return { tag: access.tag, privateKey: access.privateKey, publicKey: access.publicKey, ns: access.ns, names };
+    return { tag: access.tag, id: access.id, privateKey: access.privateKey, publicKey: access.publicKey, ns: access.ns, names };
   } catch (_) {
     return null;
   }
@@ -451,7 +505,9 @@ function addrAccessFrom(names) {
   const privateKey = addrFromBase64(access.key);
   const publicKey = addrFromBase64(access.pub);
   if (!privateKey || privateKey.length !== 32 || !publicKey || publicKey.length !== 65) return null;
-  return { tag: access.tag, key: String(access.key), pub: String(access.pub), ns: String(access.ns || ""), privateKey, publicKey };
+  // The ID is there only when this website registered it; the app keeps the ID on the phone.
+  const id = addrValidID(access.id) ? addrCompactID(access.id) : "";
+  return { tag: access.tag, id, key: String(access.key), pub: String(access.pub), ns: String(access.ns || ""), privateKey, publicKey };
 }
 // The student's own profile record with what is sealed in it. Null when there is none; throws
 // when that couldn't be checked or the profile can't be opened with this code.
@@ -468,7 +524,7 @@ async function ownAddressProfile(code) {
 }
 async function saveOwnAddressAccess(code, own, access) {
   const names = { displayName: String(own.names.displayName || ""), firstName: String(own.names.firstName || "") };
-  if (access) names.addr = { tag: access.tag, key: access.key, pub: access.pub, ns: String(access.ns || "") };
+  if (access) names.addr = { tag: access.tag, id: String(access.id || ""), key: access.key, pub: access.pub, ns: String(access.ns || "") };
   const sealed = await sealText(code, JSON.stringify(names));
   if (String(sealed).indexOf("whs1.") !== 0) throw Object.assign(new Error("FAIL"), { reason: "seal" });
   await restModify({ recordType: "WHSWebProfile", recordName: own.recordName, fields: { nameSeal: { value: sealed } } }, "forceUpdate");
@@ -487,78 +543,85 @@ async function deleteOwnRecords(names) {
     return !!row && (!code || code === "NOT_FOUND" || code === "UNKNOWN_ITEM");
   });
 }
-// Publishes the card for `tag` and puts the key that opens its passes in the student's profile.
-// The profile is saved first, so a card is never published with a key nobody holds.
+// Publishes this student's card and puts the key that opens its passes in their profile. The
+// profile is saved first, so a card is never published with a key nobody holds.
+// The same ID keeps its tag (and so its inbox); `wantedTag` keeps a tag across a web code reset.
 // `freshKey` replaces the key even when this ID is already registered (after a web code reset).
-// Returns "registered", "taken", "needsApple" or "unavailable".
-async function publishWebAddress(code, tag, freshKey) {
-  if (!addrIsTag(tag) || !ckWebAuthToken()) return ckWebAuthToken() ? "unavailable" : "needsApple";
+// Returns "registered", "needsApple" or "unavailable". It never says an ID is already claimed:
+// that answer would tell anyone who asks which IDs are in use. Staff see it instead.
+async function publishWebAddress(code, rawID, wantedTag, freshKey) {
+  const id = addrCompactID(rawID);
+  if (!ckWebAuthToken()) return "needsApple";
+  if (!addrValidID(id)) return "unavailable";
   const session = profileSession;
-  const cardName = addrCardRecordName(tag);
-  const blockName = addrBlockRecordName(tag);
-  const looked = await lookupNamed([cardName, blockName]);
-  if (!looked.ok) return "unavailable";
-  let me = "";
-  try { me = await ckUserRecordName(); } catch (_) { me = ""; }
-  // An administrator removed this account's registration of this ID: it isn't put back.
-  const blocked = await addrBlockedCreatorsChecked(looked.records.get(blockName), tag);
-  if (!blocked) return "unavailable";
-  if (blocked.length) {
-    if (!me) return "unavailable";
-    if (blocked.includes(me)) return "taken";
-  }
-  const existing = looked.records.get(cardName) || null;
-  if (existing) {
-    // Only the Apple Account that made a card can change it, so a card someone else made means
-    // the ID already belongs to another student. (CloudKit refuses the save below in any case.)
-    const creator = String((existing.created && existing.created.userRecordName) || "");
-    if (String(existing.recordType || "") !== "WHSWebProfile") return "taken";
-    if (creator && me && creator !== me) return "taken";
-  }
   let own = null;
   try { own = await ownAddressProfile(code); } catch (_) { return "unavailable"; }
   if (!own) return "unavailable";
   const previous = own.access;
-  const oldCard = existing ? await addrReadCard(fieldValue(existing, "nameSeal"), tag) : null;
-  // The same key is kept while the ID stays the same, so passes already waiting still open.
-  const keepKey = !freshKey && previous && previous.tag === tag;
+  let tag = addrIsTag(wantedTag) ? wantedTag : (previous && previous.id === id ? previous.tag : "");
+  let existing = null;
+  let oldCard = null;
+  if (tag) {
+    const cardName = addrCardRecordName(tag);
+    const looked = await lookupNamed([cardName]);
+    if (!looked.ok) return "unavailable";
+    const found = looked.records.get(cardName) || null;
+    if (found) {
+      let me = "";
+      try { me = await ckUserRecordName(); } catch (_) { me = ""; }
+      const creator = String((found.created && found.created.userRecordName) || "");
+      const card = String(found.recordType || "") === "WHSWebProfile" ? await addrReadCard(fieldValue(found, "nameSeal"), tag) : null;
+      // Only the Apple Account that made a card can change it. If the slot now holds someone
+      // else's card (an administrator removed this one), start again under a new tag.
+      if (card && (!creator || !me || creator === me)) { existing = found; oldCard = card; } else tag = "";
+    }
+  }
+  // The same key is kept while the tag stays the same, so passes already waiting still open.
+  const keepKey = !freshKey && !!previous && !!tag && previous.tag === tag;
   const encryption = keepKey
     ? { privateKey: previous.privateKey, publicKey: previous.publicKey }
     : await addrNewKeyPair(false);
   const signing = await addrNewKeyPair(true);
-  // Without the school's key the name can't be sealed; a name already on the card is left as it is.
+  // Without the school's key the ID and name can't be sealed; what the card already holds is left as it is.
   let school = null;
   try { school = addressSchoolPublic(await addressSchoolRecord()); } catch (_) { school = null; }
   const displayName = addrCleanName(own.names.displayName || own.names.firstName || "");
-  let sealedName = oldCard && keepKey && previous.pub === oldCard.enc ? oldCard.name : "";
-  let stamp = keepKey ? previous.ns : "";
-  if (school && displayName) {
-    const sealed = await addrSeal(addrBytes(displayName), school.encryption, addrNameContext(tag));
-    if (sealed) { sealedName = sealed; stamp = await addrNameStamp(displayName, tag, school.encryption); }
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (!tag) tag = await addrFreeTag();
+    if (!tag) return "unavailable";
+    let sealedWho = oldCard && oldCard.t === tag ? oldCard.who : "";
+    let stamp = keepKey ? previous.ns : "";
+    if (school) {
+      const sealed = await addrSealWho(id, displayName, tag, school.encryption);
+      if (sealed) { sealedWho = sealed; stamp = await addrWhoStamp(id, displayName, tag, school.encryption); }
+    }
+    const card = await addrMakeCard(tag, encryption.publicKey, signing, sealedWho);
+    if (!card || !sameSession(session)) return "unavailable";
+    const access = { tag, id, key: addrToBase64(encryption.privateKey), pub: addrToBase64(encryption.publicKey), ns: stamp };
+    try {
+      await saveOwnAddressAccess(code, own, access);
+    } catch (error) {
+      return error && (error.apple || isAuthError(error)) ? "needsApple" : "unavailable";
+    }
+    try {
+      await restModify({ recordType: "WHSWebProfile", recordName: addrCardRecordName(tag),
+        fields: { role: { value: ADDR_CARD_ROLE }, nameSeal: { value: card } } }, existing ? "forceUpdate" : "create");
+    } catch (error) {
+      // The profile goes back to what it held, so it never names a key no card was published for.
+      try { await saveOwnAddressAccess(code, own, previous); } catch (_) {}
+      if (error && (error.apple || isAuthError(error))) return "needsApple";
+      const text = [error && error.code, error && error.message, error && error.reason].filter(Boolean).join(" ");
+      // Someone took the slot between the check and the save: try another.
+      if (!existing && /EXISTS|CONFLICT|ACCESS_DENIED|PERMISSION|NOT_AUTHORIZED|FORBIDDEN/i.test(text)) { tag = ""; continue; }
+      return "unavailable";
+    }
+    // The card this student used before is given up only now that the new one is published.
+    if (previous && previous.tag !== tag) await deleteOwnRecords([addrCardRecordName(previous.tag)]);
+    return "registered";
   }
-  const card = await addrMakeCard(tag, encryption.publicKey, signing, sealedName);
-  if (!card || !sameSession(session)) return "unavailable";
-  const access = { tag, key: addrToBase64(encryption.privateKey), pub: addrToBase64(encryption.publicKey), ns: stamp };
-  try {
-    await saveOwnAddressAccess(code, own, access);
-  } catch (error) {
-    return error && (error.apple || isAuthError(error)) ? "needsApple" : "unavailable";
-  }
-  try {
-    await restModify({ recordType: "WHSWebProfile", recordName: cardName,
-      fields: { role: { value: ADDR_CARD_ROLE }, nameSeal: { value: card } } }, existing ? "forceUpdate" : "create");
-  } catch (error) {
-    // The profile goes back to what it held, so it never names a key no card was published for.
-    try { await saveOwnAddressAccess(code, own, previous); } catch (_) {}
-    if (error && (error.apple || isAuthError(error))) return "needsApple";
-    const text = [error && error.code, error && error.message, error && error.reason].filter(Boolean).join(" ");
-    return /EXISTS|CONFLICT|ACCESS_DENIED|PERMISSION|NOT_AUTHORIZED|FORBIDDEN/i.test(text) ? "taken" : "unavailable";
-  }
-  // The ID this student used before is given up only now that the new one is theirs.
-  if (previous && previous.tag !== tag) await deleteOwnRecords([addrCardRecordName(previous.tag)]);
-  return "registered";
+  return "unavailable";
 }
-// Returns "registered", "taken", "invalid", "needsApple", "localOnly" or "unavailable".
+// Returns "registered", "invalid", "needsApple", "localOnly" or "unavailable".
 async function registerWebStudentID(rawID) {
   if (!isGuestStudent() || !hasWebKey()) return "unavailable";
   if (!addrValidID(rawID)) return "invalid";
@@ -566,7 +629,7 @@ async function registerWebStudentID(rawID) {
   if (!profile.cloudSaved) return "localOnly";
   try { await ensureCloud(); } catch (_) {}
   try {
-    return await publishWebAddress(usableCode(profile.key), await addrTag(rawID), false);
+    return await publishWebAddress(usableCode(profile.key), rawID, "", false);
   } catch (_) {
     return "unavailable";
   }
@@ -609,25 +672,30 @@ async function webStudentIDState() {
 // stays published with a key the old code unlocks. Returns "none", "moved", "removed" or "left".
 async function moveWebAddress(oldCode, newCode) {
   let tag = "";
+  let id = "";
   try {
     const old = await ownAddressProfile(oldCode);
     tag = old && old.access ? old.access.tag : "";
+    id = old && old.access ? old.access.id : "";
   } catch (_) { return "left"; }
   if (!tag) return "none";
   let moved = "unavailable";
-  try { moved = await publishWebAddress(newCode, tag, true); } catch (_) { moved = "unavailable"; }
+  // Without the ID (the app registered it, and keeps the ID on the phone) the card can't be made
+  // again here, so it is taken down; the app publishes it again the next time it opens.
+  if (id) { try { moved = await publishWebAddress(newCode, id, tag, true); } catch (_) { moved = "unavailable"; } }
   if (moved === "registered") return "moved";
   return (await deleteOwnRecords([addrCardRecordName(tag)])) ? "removed" : "left";
 }
-// The sealed name on the card goes stale when the school replaces its keys or the card was made
-// before the school had any. Seals it again, quietly, when this browser is signed in with Apple.
+// The sealed ID and name on the card go stale when the school replaces its keys or the card was made
+// before the school had any, and staff can't find the card until they are sealed again. That is
+// done quietly when this browser is signed in with Apple and this website registered the ID.
 async function refreshWebAddressName(access, sealedNames, school) {
   try {
-    if (!access || !school || !isGuestStudent() || !ckWebAuthToken() || window._addrRefreshBusy) return;
+    if (!access || !access.id || !school || !isGuestStudent() || !ckWebAuthToken() || window._addrRefreshBusy) return;
     const name = addrCleanName((sealedNames && (sealedNames.displayName || sealedNames.firstName)) || "");
-    if (!name || (await addrNameStamp(name, access.tag, school.encryption)) === String(access.ns || "")) return;
+    if ((await addrWhoStamp(access.id, name, access.tag, school.encryption)) === String(access.ns || "")) return;
     window._addrRefreshBusy = true;
-    await publishWebAddress(usableCode(profile.key), access.tag, false);
+    await publishWebAddress(usableCode(profile.key), access.id, access.tag, false);
   } catch (_) {
   } finally {
     window._addrRefreshBusy = false;
@@ -739,41 +807,51 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
       return { state: error && error.apple ? "needsApple" : error && error.staff ? "notStaff" : "unavailable" };
     }
     await cleanUpAddressGrants(false);
-    const tag = await addrTag(rawID);
-    const cardName = addrCardRecordName(tag);
-    const blockName = addrBlockRecordName(tag);
+    const id = addrCompactID(rawID);
     const grantName = await addrGrantRecordName(code);
-    if (!tag || !grantName) return { state: "invalid" };
-    const looked = await lookupNamed([cardName, blockName, grantName]);
-    if (!looked.ok) return { state: "unavailable" };
+    if (!grantName) return { state: "invalid" };
     let me = "";
     try { me = await ckUserRecordName(); } catch (_) { me = ""; }
     if (!me) return { state: "unavailable" };
-    const blocked = await addrBlockedCreatorsChecked(looked.records.get(blockName), tag);
-    if (!blocked) return { state: "unavailable" };
+    const blocks = await addressBlocks();
+    if (!blocks) return { state: "unavailable" };
+    const blocked = addrBlockedUsers(id, blocks);
     if (blocked.includes(me)) return { state: "blocked" };
-    // CloudKit lets only its creator change a card. An administrator may delete one that another
-    // staff member made for a website student and start again, so the office can re-register a
-    // student whoever did it first. A card a student's own account made is never replaced here.
-    let existing = looked.records.get(cardName) || null;
-    let replacedOther = false;
-    const maker = existing ? String((existing.created && existing.created.userRecordName) || "") : "";
-    if (existing && maker !== me) {
-      if (myRole !== "administrator" || !maker || String(existing.recordType || "") !== "WHSWebProfile") return { state: "taken" };
-      const made = await fetchStaffRole(maker);
-      if (made.state === "error") return { state: "unavailable" };
-      if (made.state !== "staff") return { state: "taken" };
-      if (!sameSession(session) || !(await deleteOwnRecords([cardName]))) return { state: "unavailable" };
-      existing = null;
-      replacedOther = true;
-    }
     let school = null;
     try { school = await addressSchoolKeys(); } catch (_) { school = null; }
     if (!school) return { state: "noKeys" };
+    // Read now, not from a list a few minutes old: this decides whose card is replaced.
+    const claims = await addressClaims(id, school, true);
+    const grantLooked = await lookupNamed([grantName]);
+    if (!claims || !grantLooked.ok) return { state: "unavailable" };
+    const winner = addrWinner(addressClaimList(claims), blocked);
+    const found = winner ? claims.find((entry) => entry.card.t === winner.claim.tag) : null;
+    let tag = "";
+    let existing = false;
+    let replacedOther = false;
+    if (found && found.creator === me) {
+      // Registering the same student again: the same card and inbox, with a new key.
+      tag = found.card.t;
+      existing = true;
+    } else if (found) {
+      // CloudKit lets only its creator change a card. An administrator may delete one that another
+      // staff member made for a website student and start again, so the office can re-register a
+      // student whoever did it first. A card a student's own account made is never replaced here.
+      if (myRole !== "administrator" || !found.creator) return { state: "taken" };
+      const made = await fetchStaffRole(found.creator);
+      if (made.state === "error") return { state: "unavailable" };
+      if (made.state !== "staff") return { state: "taken" };
+      if (!sameSession(session) || !(await deleteOwnRecords([found.record.recordName]))) return { state: "unavailable" };
+      replacedOther = true;
+    }
+    window._addrDirectory = null;
+    if (!tag) tag = await addrFreeTag();
+    if (!tag) return { state: "unavailable" };
+    const cardName = addrCardRecordName(tag);
     const encryption = await addrNewKeyPair(false);
     const signing = await addrNewKeyPair(true);
-    const sealedName = await addrSeal(addrBytes(name), school.encryption.publicKey, addrNameContext(tag));
-    const card = sealedName ? await addrMakeCard(tag, encryption.publicKey, signing, sealedName) : "";
+    const sealedWho = await addrSealWho(id, name, tag, school.encryption.publicKey);
+    const card = sealedWho ? await addrMakeCard(tag, encryption.publicKey, signing, sealedWho) : "";
     const grant = await sealText(code, JSON.stringify({
       tag, key: addrToBase64(encryption.privateKey), pub: addrToBase64(encryption.publicKey)
     }));
@@ -784,15 +862,15 @@ async function staffRegisterStudentID(rawID, studentName, setupCode) {
     // Noted before it is written, so it is cleaned up even if this page closes right after.
     storePendingAddressGrants(pendingAddressGrants().filter((item) => item.name !== grantName).concat([{ name: grantName, at: Date.now() }]));
     await restModify({ recordType: PASS_TYPE, recordName: grantName,
-      fields: { kind: { value: ADDR_GRANT_KIND }, dates: { value: grant } } }, looked.records.has(grantName) ? "forceUpdate" : "create");
+      fields: { kind: { value: ADDR_GRANT_KIND }, dates: { value: grant } } }, grantLooked.records.has(grantName) ? "forceUpdate" : "create");
     setTimeout(() => { cleanUpAddressGrants(false); }, ADDR_GRANT_KEPT_MS + 5000);
     if (replacedOther) auditLog("remove_address", ["addr." + tag], 1);
     auditLog("register_address", ["addr." + tag], 1);
     return { state: "registered" };
   } catch (error) {
     if (error && (error.apple || isAuthError(error))) return { state: "needsApple" };
-    const text = [error && error.code, error && error.message, error && error.reason].filter(Boolean).join(" ");
-    return { state: /EXISTS|CONFLICT|ACCESS_DENIED|PERMISSION|NOT_AUTHORIZED|FORBIDDEN/i.test(text) ? "taken" : "unavailable" };
+    // A slot taken a moment ago, or a card removed meanwhile: the staff member tries again.
+    return { state: "unavailable" };
   }
 }
 // Pass IDs sent to this student's address, each with the one-time keys that opened for it.
@@ -943,7 +1021,6 @@ async function issuePassFromWeb() {
     for (const id of unsentPassIDs.splice(0)) await removeUnsentPass(id);
     const found = await lookupPassAddress(studentID);
     if (found.state === "missing" || found.state === "invalid") throw Object.assign(new Error("CODE"), { code: "CODE" });
-    if (found.state === "broken") throw Object.assign(new Error("FAIL"), { reason: "card" });
     if (found.state !== "found") throw Object.assign(new Error("FAIL"), { reason: found.reason === "blocked-unknown" ? "blocked-unknown" : "lookup" });
     // The teacher confirms who the ID was registered as before anything is sent.
     if (!(await askSheet(c.issuePassConfirmTitle, issuePassConfirmText(c, found, studentName), c.issuePassConfirmSend))) throw Object.assign(new Error("STOP"), { stopped: true });
@@ -1023,12 +1100,11 @@ async function issuePassFromWeb() {
     if (apple && window._applePopupBlocked) showAppleStep();
     const staff = error && (error.staff || error.message === "STAFF");
     const badCode = error && (error.code === "CODE" || error.message === "CODE");
-    const badCard = error && error.reason === "card";
     const stopped = error && error.stopped;
     // A failed send reads the school's keys again next time, in case they were replaced.
-    if (!stopped) window._addrSchoolKeys = null;
+    if (!stopped) { window._addrSchoolKeys = null; window._addrDirectory = null; }
     const reasonMessage = ({ lookup: c.issuePassLookupFail, "addrkey-type": c.issuePassKeyWrongType, "addrkey-open": c.issuePassKeyUnreadable, "blocked-unknown": c.issuePassBlockUnknown, "inbox-full": c.issuePassInboxFull })[error && error.reason];
-    const message = stopped ? c.issuePassStopped : (apple ? c.issuePassNeedApple : (staff ? c.issuePassNeedStaff : (badCode ? c.issuePassBadCode : (badCard ? c.issuePassBadCard : (reasonMessage || c.issuePassFail)))));
+    const message = stopped ? c.issuePassStopped : (apple ? c.issuePassNeedApple : (staff ? c.issuePassNeedStaff : (badCode ? c.issuePassBadCode : (reasonMessage || c.issuePassFail))));
     setIssuePassError(message);
     showWorkProgress(100, message, "", "", true, "finishIssuePass");
   } finally {

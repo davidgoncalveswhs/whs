@@ -141,15 +141,23 @@ window.runWhsChecks = async function runWhsChecks() {
     // Pass address (student ID). The values below were made by the app's code, so these also
     // prove the website and the app read each other's formats.
     // Every code, ID number, name, and key in this file is a test vector generated for these checks; none belongs to a real student or to the school.
-    const addr = {"passID": "03CD00D8-6ED5-42C8-9874-52914FA7B21E", "id": "00123456", "card": "{\"v\":1,\"enc\":\"BFnPjpSL6BnmDPf0WrlPlTckIcMYsUUxviLHrvluTFap5tDQJ67eCu6O5STF8gRxYoHl8RgmMzzZPc0JKGeKY1A=\",\"s\":\"\\/UccdaPDu81biQvT16ZzvsQ6m7\\/60SFBd\\/FFbEEQ6cAySKfND8lXTA4AwPp4Vh\\/Pj78v4rcJj7VIc2URlefatg==\",\"sig\":\"BLepexOe7pjEOBGMdtVJRc9b3+S4Cz6s3QWTGbfaPSO7dWXlmz4PC\\/bnB70jiMYmXVS5QMOIMpg6y8e239gE6l8=\",\"name\":\"whs4.BOTtJHdpFe4wdJ+Hrp+EuehbTIESmleTRYDVxWfzZFhFBqAzTCD4EWbA9BK4JE9j5tPptkCW6YdOtCyN79GA2JlL2rzs9KYvEt1ROVkC+g2rASobgcpsHfFrj6fNQ04vC2jMWZj8J71Mfw==\"}", "passKey": "YTJ3ZQDEJU", "schoolEncPub": "BKXTyCJX0I9+lNiIXj7t6Sfe4mHAOzV/FnZOOSah93srelEWhbIIVz4A2J+L/fwaVgPaT2K2yaEKLMyd48MpGhk=", "studentPub": "BFnPjpSL6BnmDPf0WrlPlTckIcMYsUUxviLHrvluTFap5tDQJ67eCu6O5STF8gRxYoHl8RgmMzzZPc0JKGeKY1A=", "schoolSigPub": "BKh7Ub2j9blY8Gt9Efy3ZMVAQbs3tGOFhmvespCfCIEgNU1XAvIxRvBaVbUmRmHrfQp8YgYVONPPJUBKbi5wWGA=", "studentPriv": "+Ml0mtJLBO1O6fqylIyfqaqlI6vOn54lAD12rtIPMsQ=", "sealedKey": "whs4.BCGhwIpu0QXH6PDG+WxHIcZZ6KY6pz8GhClOt08+r0v0fFDxDI2wbzj2UhcAY8pVdDFVhlToqAOkVhS5PtGanAFaTPhLQHVSeGGqu7oYpTe3agrxLDHHmJS2qXC2zemTD4s+QGJLsw==", "signature": "XBByU/QjKDTPGxQApm1EKtJHokPGareOzV+d3ukQzYqiSPwg0yuuFGIYx5Clm7EkSQ9yYirdlM+hG2F98RNDRw==", "schoolSecrets": "{\"sig\":\"r0SWaXXoiArcgcOgzuygoeYmuClUgL+fYlHLzC6ZWJs=\",\"enc\":\"srxHzTseI20GzLybLwJXhIN3two8M4SeJgXQrT59dbU=\"}", "tag": "49a301bb5d34aca30c1ed930cea880c4"};
-    check(await addrTag(" 00-1234 56 ") === addr.tag && !addr.tag.includes("00123456"), "a student ID gives the same address tag as the app, without the ID in it");
-    check(await addrTag("12") === "" && addrInboxNames(addr.tag).length === 160, "invalid IDs have no address");
+    const addr = {"passID": "03CD00D8-6ED5-42C8-9874-52914FA7B21E", "id": "00123456", "card": "{\"enc\":\"BFnPjpSL6BnmDPf0WrlPlTckIcMYsUUxviLHrvluTFap5tDQJ67eCu6O5STF8gRxYoHl8RgmMzzZPc0JKGeKY1A=\",\"t\":\"49a301bb5d34aca30c1ed930cea880c4\",\"who\":\"whs4.BCHi9FjM08xbNB00BL1utjq1DRT7ZzcUddcn5XczzMp97agCAOF+lMd3SSp9\\\/NP7yh\\\/mrwuDtzkFg\\\/a6\\\/dsqPuior8sG8imWYi\\\/ZVoYRP2D4g15E+07bYK++so3mtE4NWVAGYBQ7ibjxfSwYJknH2k1giK08XFoq0Ad+X8gUT3WV8PUDqo74NSSWuZbqBiF85j5ynzCtelVTQU8vPlfv1N5aGpLUPY7G3npfvydtqu0EyonLbElrdbEfeSsg6sxj2jrXpK\\\/6ru2Q8EiE+ZI0Asrer7kvin51qLNvhxs=\",\"v\":2,\"s\":\"Y9W0flM2QKA6UmNKmGKfq4FXYTzm+0fcmgUQ4Jn5QI6GOXGZZobi5DzFjFUGTen8jFJl2fnhLvEffxm\\\/6AKKhg==\",\"sig\":\"BA5cgMub9TZGIi5m2dbMQCDxXZXSmITqBZ83m4ga+y0aIic8mbcpccASjkJVf9nBuOADGuApv\\\/PSIcKzXzLw7vA=\"}", "passKey": "YTJ3ZQDEJU", "schoolEncPub": "BKXTyCJX0I9+lNiIXj7t6Sfe4mHAOzV/FnZOOSah93srelEWhbIIVz4A2J+L/fwaVgPaT2K2yaEKLMyd48MpGhk=", "studentPub": "BFnPjpSL6BnmDPf0WrlPlTckIcMYsUUxviLHrvluTFap5tDQJ67eCu6O5STF8gRxYoHl8RgmMzzZPc0JKGeKY1A=", "schoolSigPub": "BKh7Ub2j9blY8Gt9Efy3ZMVAQbs3tGOFhmvespCfCIEgNU1XAvIxRvBaVbUmRmHrfQp8YgYVONPPJUBKbi5wWGA=", "studentPriv": "+Ml0mtJLBO1O6fqylIyfqaqlI6vOn54lAD12rtIPMsQ=", "sealedKey": "whs4.BCGhwIpu0QXH6PDG+WxHIcZZ6KY6pz8GhClOt08+r0v0fFDxDI2wbzj2UhcAY8pVdDFVhlToqAOkVhS5PtGanAFaTPhLQHVSeGGqu7oYpTe3agrxLDHHmJS2qXC2zemTD4s+QGJLsw==", "signature": "XBByU/QjKDTPGxQApm1EKtJHokPGareOzV+d3ukQzYqiSPwg0yuuFGIYx5Clm7EkSQ9yYirdlM+hG2F98RNDRw==", "schoolSecrets": "{\"sig\":\"r0SWaXXoiArcgcOgzuygoeYmuClUgL+fYlHLzC6ZWJs=\",\"enc\":\"srxHzTseI20GzLybLwJXhIN3two8M4SeJgXQrT59dbU=\"}", "tag": "49a301bb5d34aca30c1ed930cea880c4"};
+    check(addrIsTag(addrNewTag()) && addrNewTag() !== addrNewTag() && !addrIsTag("x"), "every registration gets its own random tag");
+    check(addrCardRecordName(addr.tag) === "addr.v2.79" && addrCardRecordName("12") === "" && addrAllCardRecordNames().length === ADDR_SLOTS && addrAllCardRecordNames().includes("addr.v2.79"), "a tag's card goes in the same numbered slot as in the app");
+    check(ADDR_SLOTS === 1500 && !addrAllCardRecordNames().some((name) => name.includes(addr.id)) && addrInboxNames(addr.tag).length === 160, "card names say nothing about any ID number");
     const addrCard = await addrReadCard(addr.card, addr.tag);
     check(!!addrCard && addrToBase64(addrCard.encryptionKey) === addr.studentPub, "the website checks an address card signed by the app");
-    check(await addrReadCard(addr.card, await addrTag("9999")) === null, "an address card can't be copied to another ID");
+    check(await addrReadCard(addr.card, addrNewTag()) === null, "an address card can't be passed off as another tag's");
+    check(!!(await addrReadSlotCard(addr.card, "addr.v2.79")) && await addrReadSlotCard(addr.card, "addr.v2.80") === null, "a card copied into another slot is ignored");
     const addrSchool = await addrSchoolKeysFrom(addr.schoolSecrets, addrFromBase64(addr.schoolEncPub), addrFromBase64(addr.schoolSigPub));
-    const addrName = addrSchool && addrCard ? await addrOpen(addrCard.name, addrSchool.encryption.privateKey, addrSchool.encryption.publicKey, addrNameContext(addr.tag)) : null;
-    check(!!addrName && new TextDecoder().decode(addrName) === "José Ñandú", "staff can read the name on an address card");
+    const addrWho = addrSchool && addrCard ? await addrOpenWho(addrCard.who, addr.tag, addrSchool) : null;
+    check(!!addrWho && addrWho.id === addr.id && addrWho.name === "José Ñandú", "staff can read the ID and name sealed into a card by the app");
+    check(!addr.card.includes(addr.id) && await addrOpenWho(addrCard.who, addrNewTag(), addrSchool) === null, "the ID on a card is encrypted and can't be moved to another card");
+    const whoSealed = await addrSealWho(" 00-1234 56 ", "Ana\nRuiz", addr.tag, addrFromBase64(addr.schoolEncPub));
+    const whoBack = await addrOpenWho(whoSealed, addr.tag, addrSchool);
+    check(!!whoBack && whoBack.id === addr.id && whoBack.name === "Ana Ruiz" && await addrSealWho("12", "Ana", addr.tag, addrFromBase64(addr.schoolEncPub)) === "", "the website seals an ID and name the same way, and never an invalid ID");
+    check(addrWhoPlain("1234", "").length === 128 && addrWhoPlain(addr.id, "Ana María Ruiz").length === 128 && addrWhoPlain(addr.id, "Ñ".repeat(80)).length === 192, "the sealed ID and name are padded, so a card's size doesn't show the name's length");
+    check(addrReadWho(new TextEncoder().encode("00123456\nAna")) === null && addrReadWho(new TextEncoder().encode("0012 3456\nAna\n")) === null, "a sealed ID that isn't in the expected layout is refused");
     const addrTicket = { sealedKey: addr.sealedKey, signature: addr.signature };
     const addrPriv = addrFromBase64(addr.studentPriv), addrPub = addrFromBase64(addr.studentPub), addrSig = addrFromBase64(addr.schoolSigPub);
     check(await addrOpenTicket(addrTicket, addr.passID, addr.tag, addrPriv, addrPub, addrSig) === addr.passKey, "the website opens a pass ticket made by the app");
@@ -165,25 +173,34 @@ window.runWhsChecks = async function runWhsChecks() {
     const cardSigner = await addrNewKeyPair(true);
     const signedCard = async (enc, extra) => {
       const sig = addrToBase64(cardSigner.publicKey);
-      const body = { v: 1, enc, sig, name: "", ...extra };
-      const s = await addrSign(addrCardMessage(addr.tag, enc, sig, body.name || ""), cardSigner.privateKey, cardSigner.publicKey);
+      const body = { v: 2, t: addr.tag, enc, sig, who: "", ...extra };
+      const s = await addrSign(addrCardMessage(addr.tag, enc, sig, body.who || ""), cardSigner.privateKey, cardSigner.publicKey);
       return JSON.stringify({ ...body, s });
     };
-    check(!!(await addrReadCard(await signedCard(addr.studentPub), addr.tag)), "a card with an empty name is still read");
+    check(!!(await addrReadCard(await signedCard(addr.studentPub), addr.tag)), "a card with nothing sealed in it is still read");
     const notAKey = new Uint8Array(65); notAKey[0] = 4;
     check(await addrReadCard(await signedCard(addrToBase64(notAKey)), addr.tag) === null, "a card whose key isn't a real P-256 key is rejected");
-    check(await addrReadCard(await signedCard(addr.studentPub, { name: undefined }), addr.tag) === null, "a card with no name field is rejected, as in the app");
+    check(await addrReadCard(await signedCard(addr.studentPub, { who: undefined }), addr.tag) === null, "a card with no sealed field is rejected, as in the app");
     check(await addrReadCard(JSON.stringify({ ...JSON.parse(addr.card), s: 5 }), addr.tag) === null, "a card whose fields aren't text is rejected");
     check(!!addrSchool && addrSchool.signing.privateKey instanceof CryptoKey && !addrSchool.signing.privateKey.extractable && !addrSchool.encryption.privateKey.extractable, "the school's private keys can't be read back out of the page");
-    check(addrBlockRecordName(addr.tag) === "addrblock.v1." + addr.tag && addrBlockRecordName("x") === "", "block records are named from the address tag");
+    const blockList = addrBlocksFrom(JSON.stringify([{ u: "_a", i: "00123456" }, { u: "_b", i: "7777" }, { u: "", i: "7777" }, { u: "_c", i: "1" }, { u: "_d", i: "77-77" }]));
+    check(blockList.length === 2 && addrBlockedUsers("0012-3456", blockList).join() === "_a" && addrBlockedUsers("8888", blockList).length === 0 && addrBlocksFrom("nope").length === 0 && addrBlocksFrom("{}").length === 0, "a block covers one account and one ID, and a malformed list blocks nobody");
+    const claim = (tag, creator, day) => ({ tag, creator, createdAt: 1700000000000 + day * 86400000 });
+    const firstWins = addrWinner([claim("b", "_late", 5), claim("a", "_first", 1)], []);
+    const newPhone = addrWinner([claim("old", "_first", 1), claim("b", "_late", 5), claim("new", "_first", 9)], []);
+    const afterBlock = addrWinner([claim("a", "_first", 1), claim("b", "_late", 5)], ["_first"]);
+    const noMakers = addrWinner([claim("a", "", 2), claim("b", "", 1)], []);
+    check(firstWins.claim.tag === "a" && firstWins.others === 1 && newPhone.claim.tag === "new" && newPhone.others === 1, "the account that registered an ID first keeps it, using its newest card");
+    check(afterBlock.claim.tag === "b" && afterBlock.others === 0 && addrWinner([claim("a", "_first", 1)], ["_first"]) === null && addrWinner([], []) === null, "a blocked account's card doesn't count, so the next claim takes its place");
+    check(noMakers.claim.tag === "b" && noMakers.others === 1, "cards with no known maker are never treated as one account's");
 
     // A student without the app registers their ID number on the website.
     {
       asRole("student");
       profile.cloudSaved = true;
       const code = usableCode(profile.key);
-      const tag = addr.tag;
       const cloud = new Map();
+      const cards = () => [...cloud.values()].filter((r) => /^addr\.v2\.\d+$/.test(r.recordName));
       const me = "_me";
       const put = (record, owner) => cloud.set(record.recordName, { ...record, created: { userRecordName: owner, timestamp: Date.now() } });
       stub("ensureCloud", async () => {});
@@ -207,58 +224,70 @@ window.runWhsChecks = async function runWhsChecks() {
       stub("restLookupDetailed", async (names) => ({ records: names.filter((n) => cloud.has(n)).map((n) => cloud.get(n)), complete: true, failed: [] }));
       stub("addressSchoolRecord", async () => ({ recordType: PASS_TYPE, fields: { kind: { value: "addrkey" }, destination: { value: addr.schoolEncPub }, teacherName: { value: addr.schoolSigPub } } }));
       const profileName = await profileRecordName(code);
-      const cardName = addrCardRecordName(tag);
       const freshProfile = async () => put({ recordType: "WHSWebProfile", recordName: profileName, fields: { nameSeal: { value: await sealProfileNames(code, "José Ñandú", "José") }, role: { value: "student" } } }, me);
       await freshProfile();
       const access = async () => studentAddressAccess(cloud.get(profileName), code);
 
       check(await registerWebStudentID("12") === "invalid", "the website refuses an ID number that is too short");
       check(await registerWebStudentID(addr.id) === "registered", "a student without the app can register an ID number on the website");
-      const made = cloud.get(cardName);
-      const madeCard = made ? await addrReadCard(fieldValue(made, "nameSeal"), tag) : null;
       const first = await access();
-      check(!!madeCard && fieldValue(made, "role") === "address" && made.recordType === "WHSWebProfile", "the website publishes a signed address card of the kind the app reads");
-      check(!!first && first.tag === tag && addrToBase64(first.publicKey) === madeCard.enc, "the key in the student's profile is the one on the card");
-      check(![...cloud.values()].some((r) => JSON.stringify(r).includes(addr.id)), "the ID number itself is not stored anywhere");
-      const madeName = madeCard && addrSchool ? await addrOpen(madeCard.name, addrSchool.encryption.privateKey, addrSchool.encryption.publicKey, addrNameContext(tag)) : null;
-      check(!!madeName && new TextDecoder().decode(madeName) === "José Ñandú", "staff can read the name on a card made on the website");
+      const tag = first ? first.tag : "";
+      const cardName = addrCardRecordName(tag);
+      const made = cloud.get(cardName);
+      const madeCard = made ? await addrReadSlotCard(fieldValue(made, "nameSeal"), cardName) : null;
+      check(!!madeCard && cards().length === 1 && fieldValue(made, "role") === "address" && made.recordType === "WHSWebProfile", "the website publishes a signed address card of the kind the app reads, in one of the fixed slots");
+      check(!!first && madeCard.t === tag && first.id === addr.id && addrToBase64(first.publicKey) === madeCard.enc, "the key in the student's profile is the one on the card");
+      check(![...cloud.values()].some((r) => JSON.stringify(r).includes(addr.id)), "the ID number itself is not stored anywhere in the clear");
+      const madeWho = madeCard && addrSchool ? await addrOpenWho(madeCard.who, tag, addrSchool) : null;
+      check(!!madeWho && madeWho.id === addr.id && madeWho.name === "José Ñandú", "staff can read the ID and name on a card made on the website");
       const webTicket = addrSchool && madeCard ? await addrMakeTicket(addr.passID, tag, "ABCDE23456", madeCard.encryptionKey, addrSchool) : null;
       check(!!webTicket && !!first && await addrOpenTicket(webTicket, addr.passID, tag, first.privateKey, first.publicKey, addrSig) === "ABCDE23456", "a pass sent to an ID registered on the website opens for that student");
       check(await webStudentIDState() === "registered", "the website shows that an ID number is saved");
 
-      check(await registerWebStudentID(addr.id) === "registered" && addrToBase64((await access()).publicKey) === madeCard.enc, "saving the same ID again keeps the key, so waiting passes still open");
+      check(await registerWebStudentID(addr.id) === "registered" && (await access()).tag === tag && addrToBase64((await access()).publicKey) === madeCard.enc && cards().length === 1, "saving the same ID again keeps the tag and the key, so waiting passes still open");
 
-      const otherTag = await addrTag("7777");
-      check(await registerWebStudentID("7777") === "registered" && !cloud.has(cardName) && cloud.has(addrCardRecordName(otherTag)) && (await access()).tag === otherTag, "changing the ID number gives up the old one only after the new one is saved");
+      check(await registerWebStudentID("7777") === "registered" && !cloud.has(cardName) && cards().length === 1, "changing the ID number gives up the old card only after the new one is saved");
+      const otherTag = (await access()).tag;
+      const otherWho = await addrOpenWho((await addrReadCard(fieldValue(cloud.get(addrCardRecordName(otherTag)), "nameSeal"), otherTag)).who, otherTag, addrSchool);
+      check(otherTag !== tag && otherWho.id === "7777", "the new card has its own tag and carries the new ID");
 
-      put({ recordType: "WHSWebProfile", recordName: cardName, fields: { role: { value: "address" }, nameSeal: { value: addr.card } } }, "_someone");
-      check(await registerWebStudentID(addr.id) === "taken" && (await access()).tag === otherTag && cloud.has(addrCardRecordName(otherTag)), "an ID another account registered is refused and the student's own ID is left alone");
-      cloud.delete(cardName);
+      // Another account already claims the ID: the student isn't told (that answer would say which
+      // IDs are in use), their card is published, and staff see both claims.
+      put({ recordType: "WHSWebProfile", recordName: "addr.v2.79", fields: { role: { value: "address" }, nameSeal: { value: addr.card } } }, "_someone");
+      check(await registerWebStudentID(addr.id) === "registered" && cloud.get("addr.v2.79").created.userRecordName === "_someone" && cards().length === 2, "an ID another account registered is not reported as taken, and the other card is left alone");
+      cloud.delete("addr.v2.79");
 
-      put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_admin");
-      check(await registerWebStudentID(addr.id) === "taken" && !cloud.has(cardName), "an account an administrator removed can't register that ID again from the website");
-      cloud.delete(addrBlockRecordName(tag));
-      put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_teacher");
-      check(await registerWebStudentID(addr.id) === "registered", "a block a teacher's account wrote doesn't stop a student registering");
-      cloud.delete(addrBlockRecordName(tag));
-      check(await registerWebStudentID("7777") === "registered" && !cloud.has(cardName) && (await access()).tag === otherTag, "and the student can go back to the other ID");
-      put({ recordType: PASS_TYPE, recordName: addrBlockRecordName(tag), fields: { kind: { value: "addrblock" }, destination: { value: tag }, passIDs: { value: me } } }, "_down");
-      check(await registerWebStudentID(addr.id) === "unavailable" && !cloud.has(cardName), "a block whose writer can't be checked stops registration for now");
-      cloud.delete(addrBlockRecordName(tag));
+      // An administrator removed this student's card and the slot went to someone else.
+      const lostTag = (await access()).tag;
+      put({ recordType: "WHSWebProfile", recordName: addrCardRecordName(lostTag), fields: { role: { value: "address" }, nameSeal: { value: addr.card } } }, "_someone");
+      check(await registerWebStudentID(addr.id) === "registered" && (await access()).tag !== lostTag && cloud.get(addrCardRecordName(lostTag)).created.userRecordName === "_someone", "when the student's slot has gone to someone else, they start again under a new tag");
+      cloud.delete(addrCardRecordName(lostTag));
+
+      // The slot is taken between the check and the save: another slot is tried.
+      await removeWebStudentID();
+      let raced = 0;
+      const realModify = window.restModify;
+      stub("restModify", async (record, op) => {
+        if (/^addr\.v2\./.test(record.recordName) && op === "create" && raced === 0) { raced += 1; throw Object.assign(new Error("CONFLICT"), { code: "CONFLICT" }); }
+        return realModify(record, op);
+      });
+      check(await registerWebStudentID("7777") === "registered" && raced === 1 && cards().length === 1 && addrCardRecordName((await access()).tag) === cards()[0].recordName, "a slot taken a moment ago means another slot, not a failure");
+      stub("restModify", realModify);
+      const keptTag = (await access()).tag;
 
       const beforeMove = (await access()).publicKey;
       const nextCode = "ABCDE23456";
       put({ recordType: "WHSWebProfile", recordName: await profileRecordName(nextCode), fields: { nameSeal: { value: await sealProfileNames(nextCode, "José Ñandú", "José") } } }, me);
       const movedTo = async () => studentAddressAccess(cloud.get(await profileRecordName(nextCode)), nextCode);
-      check(await moveWebAddress(code, nextCode) === "moved" && (await movedTo()).tag === otherTag && addrToBase64((await movedTo()).publicKey) !== addrToBase64(beforeMove), "a web code reset moves the ID to the new code with a new key");
-      const movedCard = await addrReadCard(fieldValue(cloud.get(addrCardRecordName(otherTag)), "nameSeal"), otherTag);
-      check(!!movedCard && movedCard.enc === addrToBase64((await movedTo()).publicKey), "after a reset the card carries the new key");
+      check(await moveWebAddress(code, nextCode) === "moved" && (await movedTo()).tag === keptTag && (await movedTo()).id === "7777" && addrToBase64((await movedTo()).publicKey) !== addrToBase64(beforeMove), "a web code reset moves the ID to the new code with a new key");
+      const movedCard = await addrReadCard(fieldValue(cloud.get(addrCardRecordName(keptTag)), "nameSeal"), keptTag);
+      check(!!movedCard && movedCard.enc === addrToBase64((await movedTo()).publicKey) && cards().length === 1, "after a reset the card carries the new key");
 
-      check(await removeWebStudentID() === "removed" && !cloud.has(addrCardRecordName(otherTag)) && (await access()) === null && await webStudentIDState() === "none", "removing the ID takes the card down and forgets the key");
+      check(await removeWebStudentID() === "removed" && !cloud.has(addrCardRecordName(keptTag)) && (await access()) === null && await webStudentIDState() === "none", "removing the ID takes the card down and forgets the key");
 
       await registerWebStudentID(addr.id);
       profile.cloudSaved = true;
-      check(await eraseOwnedProfileRecords(profile) !== "failed" && !cloud.has(cardName) && !cloud.has(profileName), "deleting the profile takes the ID card down too");
+      check(cards().length === 1 && await eraseOwnedProfileRecords(profile) !== "failed" && cards().length === 0 && !cloud.has(profileName), "deleting the profile takes the ID card down too");
 
       profile.cloudSaved = false;
       check(await registerWebStudentID(addr.id) === "localOnly", "a profile saved only in this browser can't register an ID");
@@ -299,8 +328,7 @@ window.runWhsChecks = async function runWhsChecks() {
         stub("addressSchoolKeys", async () => addrSchool);
         stub("storeProfile", async () => {});
       };
-      const tag = addr.tag;
-      const cardName = addrCardRecordName(tag);
+      const cards = () => [...cloud.values()].filter((r) => /^addr\.v2\.\d+$/.test(r.recordName));
       const setup = "QRSTU23456";
       const grantName = await addrGrantRecordName(setup);
       try { localStorage.removeItem("whsAddrGrants"); } catch (_) {}
@@ -325,12 +353,14 @@ window.runWhsChecks = async function runWhsChecks() {
       asRole("teacher"); useCloud();
       check((await staffRegisterStudentID(addr.id, "", setup)).state === "invalid" && (await staffRegisterStudentID(addr.id, "Ana Ruiz", "ABC")).state === "invalid", "staff registration needs a name and a full setup code");
       check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "qrstu-23456")).state === "registered", "a staff member can register a student's ID with the setup code");
-      const made = cloud.get(cardName);
-      const madeCard = made ? await addrReadCard(fieldValue(made, "nameSeal"), tag) : null;
+      const made = cards()[0];
+      const cardName = made ? made.recordName : "";
+      const madeCard = made ? await addrReadSlotCard(fieldValue(made, "nameSeal"), cardName) : null;
+      const tag = madeCard ? madeCard.t : "";
       const grant = cloud.get(grantName);
-      check(!!madeCard && made.recordType === "WHSWebProfile" && fieldValue(made, "role") === "address", "staff registration publishes the same kind of address card");
-      const madeName = madeCard ? await addrOpen(madeCard.name, addrSchool.encryption.privateKey, addrSchool.encryption.publicKey, addrNameContext(tag)) : null;
-      check(!!madeName && new TextDecoder().decode(madeName) === "Ana Ruiz", "the name staff typed is the name teachers will see");
+      check(!!madeCard && cards().length === 1 && made.recordType === "WHSWebProfile" && fieldValue(made, "role") === "address", "staff registration publishes the same kind of address card");
+      const madeWho = madeCard ? await addrOpenWho(madeCard.who, tag, addrSchool) : null;
+      check(!!madeWho && madeWho.id === addr.id && madeWho.name === "Ana Ruiz", "the ID and name staff typed are what teachers will find");
       check(!!grant && grant.recordType === PASS_TYPE && fieldValue(grant, "kind") === "addrgrant" && String(fieldValue(grant, "dates")).indexOf("whs1.") === 0, "the student's key waits in a staff-made record, locked with the setup code");
       check(![...cloud.values()].some((r) => { const text = JSON.stringify(r); return text.includes(addr.id) || text.includes(setup) || text.includes("Ana Ruiz"); }), "neither the ID number, the setup code nor the name is stored in the clear");
       check(pendingAddressGrants().some((item) => item.name === grantName), "the staff browser remembers the grant so it can delete it");
@@ -368,14 +398,22 @@ window.runWhsChecks = async function runWhsChecks() {
       stub("fetchStaffRole", async (user) => (user === "_teacher" ? { state: "staff", role: "teacher" } : { state: user === "_down" ? "error" : "none" }));
       const staffMade = cloud.get(cardName);
       cloud.set(cardName, { ...staffMade, created: { userRecordName: "_student" } });
-      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "taken" && cloud.get(cardName).created.userRecordName === "_student", "an administrator can't replace a registration a student's own account made");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "taken" && cards().length === 1 && cloud.get(cardName).created.userRecordName === "_student", "an administrator can't replace a registration a student's own account made");
       cloud.set(cardName, { ...staffMade, created: { userRecordName: "_down" } });
       check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "unavailable" && cloud.has(cardName), "nothing is replaced when the other account can't be checked");
       cloud.set(cardName, staffMade);
       // The stand-in database lets only the creator delete; an administrator may delete any record.
       stub("restModifyOps", async (ops) => ({ records: ops.map((op) => { cloud.delete(op.record.recordName); return { recordName: op.record.recordName, deleted: true }; }) }));
-      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "registered" && cloud.get(cardName).created.userRecordName === "_admin", "an administrator can re-register an ID another staff member registered");
-      const adminCard = await addrReadCard(fieldValue(cloud.get(cardName), "nameSeal"), tag);
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "GGGGG88888")).state === "registered" && cards().length === 1 && cards()[0].created.userRecordName === "_admin", "an administrator can re-register an ID another staff member registered");
+      const adminRecord = cards()[0];
+      const adminCard = await addrReadSlotCard(fieldValue(adminRecord, "nameSeal"), adminRecord.recordName);
+      check(!!adminCard && adminCard.t !== tag, "the replacement is a new card under a new tag");
+      // An administrator's removal blocks an account from an ID: that account can't register it for anyone.
+      stub("openStaffBody", async (stored) => String(stored).slice(STAFF_BODY_PREFIX.length));
+      stub("fetchStaffRole", async (user) => (user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: "none" }));
+      put({ recordType: PASS_TYPE, recordName: ADDR_BLOCKS_NAME, fields: { kind: { value: "addrblock" }, dates: { value: STAFF_BODY_PREFIX + JSON.stringify([{ u: "_admin", i: addr.id }]) } } }, "_admin");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "HHHHH99999")).state === "blocked", "a staff account an administrator blocked from an ID can't register it");
+      cloud.delete(ADDR_BLOCKS_NAME);
       asRole("student"); useCloud(); stub("ckWebAuthToken", () => "");
       forgetLocalAddress();
       check(await claimAddressGrant("GGGGG88888") === "claimed" && localAddressAccess().pub === adminCard.enc, "the student picks up the key from the administrator's registration");
@@ -383,10 +421,11 @@ window.runWhsChecks = async function runWhsChecks() {
       restore();
       asRole("teacher"); useCloud();
       await cleanUpAddressGrants(true);
+      cards().forEach((record) => cloud.delete(record.recordName));
       cloud.set(cardName, staffMade);
       who = "_teacher";
       const before = fieldValue(cloud.get(cardName), "nameSeal");
-      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "DDDDD55555")).state === "registered" && fieldValue(cloud.get(cardName), "nameSeal") !== before, "the staff member who registered an ID can register it again with a new code");
+      check((await staffRegisterStudentID(addr.id, "Ana Ruiz", "DDDDD55555")).state === "registered" && fieldValue(cloud.get(cardName), "nameSeal") !== before && cards().length === 1 && (await addrReadCard(fieldValue(cloud.get(cardName), "nameSeal"), tag)) !== null, "the staff member who registered an ID can register it again with a new code, on the same card");
       await cleanUpAddressGrants(true);
       check(!cloud.has(grantName) && !cloud.has(await addrGrantRecordName("DDDDD55555")) && pendingAddressGrants().length === 0, "grants are deleted from the school database afterwards");
       stub("ckWebAuthToken", () => "");
@@ -540,20 +579,59 @@ window.runWhsChecks = async function runWhsChecks() {
     check(issuePassConfirmText(asked, { name: "$& $1 {typed}\nSend it" }, "$&", askedAt).includes("$& $1 {typed} Send it"), "a card name is shown as plain text on one line");
 
     // Looking up an ID: failures, removed registrations, and records staff didn't make.
-    const cardRecord = (creator) => ({ recordName: addrCardRecordName(addr.tag), recordType: "WHSWebProfile", created: { timestamp: 1700000000000, userRecordName: creator }, fields: { role: { value: "address" }, nameSeal: { value: addr.card } } });
-    const blockRecord = (type, list, writer = "_admin", editor = writer) => ({ recordName: addrBlockRecordName(addr.tag), recordType: type, created: { userRecordName: writer }, modified: { userRecordName: editor }, fields: { kind: { value: "addrblock" }, destination: { value: addr.tag }, passIDs: { value: list } } });
-    const lookWith = (ok, rows) => stub("lookupNamed", async () => ({ ok, records: new Map(rows.map((row) => [row.recordName, row])) }));
+    const cardRecord = (creator, day = 0) => ({ recordName: "addr.v2.79", recordType: "WHSWebProfile", created: { timestamp: 1700000000000 + day * 86400000, userRecordName: creator }, fields: { role: { value: "address" }, nameSeal: { value: addr.card } } });
+    // A second card claiming the same ID, made the way the website makes one.
+    const rivalCard = async (creator, day, name) => {
+      const tag = addrNewTag();
+      const keys = await addrNewKeyPair(false);
+      const who = await addrSealWho(addr.id, name, tag, addrFromBase64(addr.schoolEncPub));
+      const json = await addrMakeCard(tag, keys.publicKey, await addrNewKeyPair(true), who);
+      return { recordName: addrCardRecordName(tag), recordType: "WHSWebProfile", created: { timestamp: 1700000000000 + day * 86400000, userRecordName: creator }, fields: { role: { value: "address" }, nameSeal: { value: json } } };
+    };
+    const blockRecord = (type, list, writer = "_admin", editor = writer, id = addr.id) => ({ recordName: ADDR_BLOCKS_NAME, recordType: type, created: { userRecordName: writer }, modified: { userRecordName: editor }, fields: { kind: { value: "addrblock" }, dates: { value: STAFF_BODY_PREFIX + JSON.stringify(list.split(",").map((u) => ({ u: u.trim(), i: id }))) } } });
+    let slotReads = 0;
+    const lookWith = (ok, rows) => {
+      window._addrDirectory = null;
+      stub("lookupNamed", async (names) => {
+        if (names.length > 1) slotReads += 1;
+        return { ok, records: new Map(rows.filter((row) => names.includes(row.recordName)).map((row) => [row.recordName, row])) };
+      });
+    };
     stub("addressSchoolKeys", async () => addrSchool);
+    stub("openStaffBody", async (stored) => String(stored).slice(STAFF_BODY_PREFIX.length));
     stub("fetchStaffRole", async (user) => (user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: user === "_down" ? "error" : "none" }));
+    check((await lookupPassAddress("12")).state === "invalid", "an ID that is too short is not looked up");
     lookWith(false, []);
     check((await lookupPassAddress(addr.id)).state === "error", "a lookup that couldn't finish is not reported as an unregistered ID");
     lookWith(true, []);
     check((await lookupPassAddress(addr.id)).state === "missing", "an ID nobody registered is reported as that");
     lookWith(true, [cardRecord("_student")]);
+    slotReads = 0;
     const lookedUp = await lookupPassAddress(addr.id);
-    check(lookedUp.state === "found" && lookedUp.name === "José Ñandú" && lookedUp.registeredAt === 1700000000000, "a registered ID gives the name and when it was registered");
+    check(lookedUp.state === "found" && lookedUp.tag === addr.tag && lookedUp.name === "José Ñandú" && lookedUp.registeredAt === 1700000000000 && lookedUp.otherClaims === 0, "a registered ID gives the name and when it was registered");
+    check(slotReads === 10, "finding a student reads every card slot, so nothing on the network shows which ID was asked for");
+    slotReads = 0;
+    check((await lookupPassAddress(addr.id)).state === "found" && slotReads === 0, "the list of cards is kept for a few minutes, so the next lookup doesn't read every slot again");
+    lookWith(true, [{ ...cardRecord("_student"), recordName: "addr.v2.80" }]);
+    check((await lookupPassAddress(addr.id)).state === "missing", "a card copied into a slot its tag doesn't belong to is not found");
+    lookWith(true, [{ ...cardRecord("_student"), recordType: "WHSTeacherPass" }]);
+    check((await lookupPassAddress(addr.id)).state === "missing", "a record of another type in a card slot is not a card");
+    const rivalLate = await rivalCard("_late", 5, "Ben Ortiz");
+    lookWith(true, [rivalLate, cardRecord("_student")]);
+    const contested = await lookupPassAddress(addr.id);
+    check(contested.state === "found" && contested.name === "José Ñandú" && contested.otherClaims === 1, "when two accounts claim an ID the earlier registration is used, and staff are told there is another");
+    check(issuePassConfirmText(asked, contested, "José Ñandú", askedAt).includes(asked.issuePassOtherClaims) && !askedNew.includes(asked.issuePassOtherClaims), "the teacher is told when another account also claims the ID");
+    lookWith(true, [rivalLate, cardRecord("_student"), blockRecord("WHSTeacherPass", "_student")]);
+    const afterRemoval = await lookupPassAddress(addr.id);
+    check(afterRemoval.state === "found" && afterRemoval.name === "Ben Ortiz" && afterRemoval.otherClaims === 0, "once an administrator removes the first account, the next claim takes its place");
+    const newPhoneCard = await rivalCard("_student", 9, "José Ñandú");
+    lookWith(true, [rivalLate, cardRecord("_student"), newPhoneCard]);
+    const moved = await lookupPassAddress(addr.id);
+    check(moved.state === "found" && addrCardRecordName(moved.tag) === newPhoneCard.recordName && moved.otherClaims === 1, "the owner's newest card is used, so a new phone takes over from the old one");
     lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_other, _student")]);
     check((await lookupPassAddress(addr.id)).state === "missing", "a registration an administrator removed stays removed");
+    lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_student", "_admin", "_admin", "7777")]);
+    check((await lookupPassAddress(addr.id)).state === "found", "a block for another ID doesn't hide this registration");
     lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_other")]);
     check((await lookupPassAddress(addr.id)).state === "found", "a block on another account doesn't hide this registration");
     lookWith(true, [cardRecord("_student"), blockRecord("WHSWebProfile", "_student")]);
@@ -564,10 +642,15 @@ window.runWhsChecks = async function runWhsChecks() {
     check((await lookupPassAddress(addr.id)).state === "found", "a block a teacher's account changed afterwards doesn't count either");
     lookWith(true, [cardRecord("_student"), blockRecord("WHSTeacherPass", "_student", "_down")]);
     check((await lookupPassAddress(addr.id)).state === "error", "a block whose writer can't be checked stops the send rather than being ignored");
+    const plainBlock = blockRecord("WHSTeacherPass", "_student");
+    plainBlock.fields.dates.value = JSON.stringify([{ u: "_student", i: addr.id }]);
+    lookWith(true, [cardRecord("_student"), plainBlock]);
+    check((await lookupPassAddress(addr.id)).state === "found", "a block list that isn't sealed with the staff key is ignored");
     lookWith(true, [cardRecord("_teacher")]);
     check((await lookupPassAddress(addr.id)).staffMade === true && lookedUp.staffMade === false, "a lookup says when a staff member made the registration");
     lookWith(true, [cardRecord(""), blockRecord("WHSTeacherPass", "_other")]);
     check((await lookupPassAddress(addr.id)).state === "error", "with a block in place, a registration whose creator isn't known is not used");
+    window._addrDirectory = null;
     check(collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSWebProfile", fields: {} }, { recordName: "cleared.P-8", recordType: "WHSWebProfile", fields: {} }]).size === 0
       && collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSTeacherPass", fields: {} }]).has("p-9")
       && collectClearedIDs([{ recordName: "whs-cleared-passes", recordType: "WHSWebProfile", fields: { passIDs: { value: "P-7" } } }]).size === 0, "revoke and clear markers count only when staff made them");
@@ -634,11 +717,11 @@ window.runWhsChecks = async function runWhsChecks() {
     restore();
     await privateCodeTag("ABCDE23456");
     await rememberPassKey("AAAAA33333");
-    await addrTag("00123456");
+    window._addrDirectory = { byID: new Map([["00123456", []]]), at: Date.now() };
     window._addrSchoolKeys = { keys: {}, at: Date.now() };
     forgetLocalProfile();
     check(codeKeyCache.size === 0 && passKeyCache.size === 0, "signing out clears cached code keys");
-    check(window._addrSchoolKeys === null && addrTagCache.size === 0, "signing out clears the school's address keys and the ID numbers typed");
+    check(window._addrSchoolKeys === null && window._addrDirectory === null, "signing out clears the school's address keys and the list of registered IDs");
 
     // The browser saves a locked device key, never the code.
     profile = { displayName: "T", firstName: "T", role: "student", key: "ABCDE23456", guest: true, cloudSaved: true, classes: [] };

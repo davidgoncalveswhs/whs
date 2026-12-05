@@ -765,7 +765,7 @@ async function studentIDAction(remove) {
     window._studentPassUsable = [];
   }
   const message = {
-    registered: c.studentIdSaved, removed: c.studentIdRemoved, taken: c.studentIdTaken, invalid: c.studentIdInvalid,
+    registered: c.studentIdSaved, removed: c.studentIdRemoved, invalid: c.studentIdInvalid,
     needsApple: c.studentIdNeedApple, localOnly: c.studentIdLocalOnly
   }[result] || (remove ? c.studentIdRemoveFail : c.studentIdUnavailable);
   if (err) { err.className = done ? "muted" : "error"; err.textContent = message; }

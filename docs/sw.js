@@ -1,4 +1,4 @@
-const CACHE = "whs-web-v96";
+const CACHE = "whs-web-v97";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(self.skipWaiting());
