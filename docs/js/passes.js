@@ -250,31 +250,68 @@ async function addressBlocks() {
   const list = await addressBlockList();
   return list ? list.blocks : null;
 }
-// The block list with the record it came from: { record, blocks }. `record` is null when there is
-// no usable list (none saved, or one that isn't trusted); null overall when that couldn't be checked.
+// The block list with the record it came from: { record, blocks, stale }. `record` is the trusted
+// list as CloudKit holds it, or null when there is none. `stale` is a record under the list's
+// name that can't be trusted (not written by administrators alone, or not a block list): it holds
+// no blocks, and is deleted before a new list is saved. Null overall when that couldn't be checked.
+const ADDR_BLOCK_LIMIT = 400;
 async function addressBlockList() {
   const looked = await lookupNamed([ADDR_BLOCKS_NAME]);
   if (!looked.ok) return null;
   const record = looked.records.get(ADDR_BLOCKS_NAME);
-  const nothing = { record: null, blocks: [] };
-  if (!record || String(record.recordType || "") !== PASS_TYPE) return nothing;
-  if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_BLOCK_KIND) return nothing;
+  if (!record) return { record: null, blocks: [], stale: null };
+  const untrusted = { record: null, blocks: [], stale: record };
+  if (String(record.recordType || "") !== PASS_TYPE) return untrusted;
+  if (String(fieldValue(record, "kind") || "").toLowerCase() !== ADDR_BLOCK_KIND) return untrusted;
   const writers = [record.created && record.created.userRecordName, record.modified && record.modified.userRecordName]
     .map((user) => String(user || "")).filter(Boolean);
   if (!writers.length) return null;
   for (const user of [...new Set(writers)]) {
     const role = await fetchStaffRole(user);
     if (role.state === "error") return null;
-    if (role.state !== "staff" || role.role !== "administrator") return nothing;
+    if (role.state !== "staff" || role.role !== "administrator") return untrusted;
   }
   const stored = String(fieldValue(record, "dates") || "");
-  if (!isStaffSealed(stored)) return nothing;
-  return { record, blocks: addrBlocksFrom(await openStaffBody(stored, ADDR_BLOCKS_NAME, "dates")) };
+  if (!isStaffSealed(stored)) return untrusted;
+  return { record, blocks: addrBlocksFrom(await openStaffBody(stored, ADDR_BLOCKS_NAME, "dates")), stale: null };
 }
 // How many accounts are blocked from registering this ID. Null when that couldn't be checked.
 async function addressBlockCount(rawID) {
   const list = await addressBlockList();
   return list ? addrBlockedUsers(rawID, list.blocks).length : null;
+}
+// Saves `blocks` over the list that was read, or deletes the list when none are left. Same as
+// saveBlocks in the app. A save names the version that was read, so it fails if another
+// administrator changed the list meanwhile and no entry is lost. True when it is saved.
+async function saveAddressBlocks(list, blocks) {
+  const done = (response) => {
+    const row = response && Array.isArray(response.records) ? response.records[0] : null;
+    return !!row && !row.serverErrorCode;
+  };
+  if (list.stale) {
+    // It would never be trusted, even after this save, because its creator stays the same.
+    if (!(await deleteOwnRecords([ADDR_BLOCKS_NAME]))) return false;
+  }
+  const tag = list.record ? String(list.record.recordChangeTag || "") : "";
+  if (list.record && !tag) return false;
+  if (!blocks.length) {
+    if (!list.record) return true;
+    return done(await restModifyOps([{ operationType: "delete", record: { recordName: ADDR_BLOCKS_NAME, recordChangeTag: tag } }]));
+  }
+  const sealed = await sealStaffBody(JSON.stringify(blocks.slice(-ADDR_BLOCK_LIMIT)), ADDR_BLOCKS_NAME, "dates");
+  if (sealed.indexOf(STAFF_BODY_PREFIX) !== 0) return false;
+  const fields = { kind: { value: ADDR_BLOCK_KIND }, dates: { value: sealed } };
+  if (list.record) {
+    return done(await restModifyOps([{ operationType: "update", record: { recordType: PASS_TYPE, recordName: ADDR_BLOCKS_NAME, recordChangeTag: tag, fields } }]));
+  }
+  fields.studentName = { value: "whs0." };
+  return done(await restModifyOps([{ operationType: "create", record: { recordType: PASS_TYPE, recordName: ADDR_BLOCKS_NAME, fields } }]));
+}
+// Asked of CloudKit now, not taken from what this page remembers: "ok", "notAdmin" or "unavailable".
+async function confirmAdministrator() {
+  const role = await fetchStaffRole();
+  if (role.state === "error") return "unavailable";
+  return role.state === "staff" && role.role === "administrator" ? "ok" : "notAdmin";
 }
 // Takes this ID's entries off the block list, so the accounts removed from it count again.
 // Administrators only; CloudKit enforces that too. Same as WHSPassAddressCloud.adminLiftBlock.
@@ -284,35 +321,67 @@ async function liftAddressBlock(rawID) {
   if (!addrValidID(id)) return "invalid";
   if (!ckWebAuthToken()) return "needsApple";
   try {
-    // Asked of CloudKit now, not taken from what this page remembers.
-    const role = await fetchStaffRole();
-    if (role.state === "error") return "unavailable";
-    if (role.state !== "staff" || role.role !== "administrator") return "notAdmin";
+    const allowed = await confirmAdministrator();
+    if (allowed !== "ok") return allowed;
     const list = await addressBlockList();
     if (!list) return "unavailable";
     const left = list.blocks.filter((item) => item.i !== id);
     if (left.length === list.blocks.length) return "none";
-    // Both saves name the version that was read, so they fail if another administrator changed
-    // the list meanwhile and no entry is lost.
-    const tag = String(list.record.recordChangeTag || "");
-    if (!tag) return "unavailable";
-    let operation = null;
-    if (left.length) {
-      const sealed = await sealStaffBody(JSON.stringify(left), ADDR_BLOCKS_NAME, "dates");
-      if (sealed.indexOf(STAFF_BODY_PREFIX) !== 0) return "unavailable";
-      operation = { operationType: "update", record: { recordType: PASS_TYPE, recordName: ADDR_BLOCKS_NAME, recordChangeTag: tag,
-        fields: { kind: { value: ADDR_BLOCK_KIND }, dates: { value: sealed } } } };
-    } else {
-      operation = { operationType: "delete", record: { recordName: ADDR_BLOCKS_NAME, recordChangeTag: tag } };
-    }
-    const response = await restModifyOps([operation]);
-    const row = response && Array.isArray(response.records) ? response.records[0] : null;
-    if (!row || row.serverErrorCode) return "unavailable";
+    if (!(await saveAddressBlocks(list, left))) return "unavailable";
     auditLog("lift_address_block", [], 1);
     return "lifted";
   } catch (error) {
     if (error && (error.apple || isAuthError(error))) return "needsApple";
     return "unavailable";
+  }
+}
+// Deletes a registration, for when the wrong person registered an ID number. CloudKit only lets
+// administrators delete a record someone else made. The account that made it is first written to
+// the block list, so a card it publishes for this ID again is ignored. A card a staff member made
+// for a website-only student is just deleted: blocking would stop that teacher from registering
+// this ID for anyone. Same as WHSPassAddressCloud.adminRemove.
+// Returns { state: "removed", blocked } or { state: "invalid" | "needsApple" | "notAdmin" | "unavailable" }.
+async function adminRemoveAddress(tag, rawID) {
+  const id = addrCompactID(rawID);
+  const name = addrCardRecordName(tag);
+  if (!name || !addrValidID(id)) return { state: "invalid" };
+  if (!ckWebAuthToken()) return { state: "needsApple" };
+  try {
+    const allowed = await confirmAdministrator();
+    if (allowed !== "ok") return { state: allowed };
+    const looked = await lookupNamed([name]);
+    if (!looked.ok) return { state: "unavailable" };
+    const card = looked.records.get(name);
+    // The slot may be empty or hold someone else's card by now; only the card that was looked up is removed.
+    const read = card && String(card.recordType || "") === "WHSWebProfile" ? await addrReadSlotCard(fieldValue(card, "nameSeal"), name) : null;
+    if (!read || read.t !== tag) {
+      window._addrDirectory = null;
+      return { state: "removed", blocked: false };
+    }
+    const creator = String((card.created && card.created.userRecordName) || "");
+    const cardVersion = String(card.recordChangeTag || "");
+    if (!creator || !cardVersion) return { state: "unavailable" };
+    const maker = await fetchStaffRole(creator);
+    if (maker.state === "error") return { state: "unavailable" };
+    const blocked = maker.state !== "staff";
+    if (blocked) {
+      const list = await addressBlockList();
+      if (!list) return { state: "unavailable" };
+      if (!list.blocks.some((item) => item.u === creator && item.i === id)) {
+        if (!(await saveAddressBlocks(list, list.blocks.concat([{ u: creator, i: id }])))) return { state: "unavailable" };
+      }
+    }
+    const response = await restModifyOps([{ operationType: "delete", record: { recordName: name, recordChangeTag: cardVersion } }]);
+    const row = response && Array.isArray(response.records) ? response.records[0] : null;
+    const code = String((row && row.serverErrorCode) || "").toUpperCase();
+    // Already gone is fine: the block is in place.
+    if (!row || (code && code !== "NOT_FOUND" && code !== "UNKNOWN_ITEM")) return { state: "unavailable" };
+    window._addrDirectory = null;
+    auditLog("remove_address", ["addr." + tag], 1);
+    return { state: "removed", blocked };
+  } catch (error) {
+    if (error && (error.apple || isAuthError(error))) return { state: "needsApple" };
+    return { state: "unavailable" };
   }
 }
 // Every card staff can open, by ID number: Map of ID -> [{ record, card, name, creator, createdAt }].

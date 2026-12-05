@@ -104,3 +104,68 @@ function schoolSection() {
       ${schoolLinkCard(SCHOOL_GRADUATION_URL, c.graduationRequirements, c.opensSchoolSite)}
       ${schoolLinkCard(SCHOOL_PROGRAM_URL, c.programOfStudies, c.opensGoogleDoc)}`;
 }
+
+// ---- GPA estimator: the same arithmetic as the app (ClassStore.gpaEstimate) ----
+// It uses the letter grades already kept with each class. A student paired with the app sees the
+// grades set there; a student who uses only this website sets them here, and they stay in this browser.
+const GRADE_POINTS = { "A": 4.0, "A-": 3.7, "B+": 3.3, "B": 3.0, "B-": 2.7, "C+": 2.3, "C": 2.0, "C-": 1.7, "D+": 1.3, "D": 1.0, "D-": 0.7, "F": 0 };
+const LEVEL_GPA_BOOST = { "Honors": 0.5, "AP": 1.0, "ECE": 1.0, "Dual Enrollment": 1.0 };
+// { unweighted, weighted, graded } or null when no class has a letter grade. Each class counts equally.
+function gpaEstimate(classes) {
+  const rows = (classes || []).filter((course) => course && Object.prototype.hasOwnProperty.call(GRADE_POINTS, String(course.letterGrade || "")))
+    .map((course) => {
+      const unweighted = GRADE_POINTS[course.letterGrade];
+      return { unweighted, weighted: Math.min(unweighted + (LEVEL_GPA_BOOST[course.courseLevel] || 0), 5.0) };
+    });
+  if (!rows.length) return null;
+  const mean = (key) => rows.reduce((sum, row) => sum + row[key], 0) / rows.length;
+  return { unweighted: mean("unweighted"), weighted: mean("weighted"), graded: rows.length };
+}
+function gpaNumber(value) {
+  return value.toLocaleString(lang === "es" ? "es-US" : "en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function gpaSummaryLine() {
+  const estimate = gpaEstimate(studyState().classes);
+  return estimate ? t().gpaSummary(gpaNumber(estimate.unweighted), gpaNumber(estimate.weighted)) : t().gpaAddGrades;
+}
+function canUseGpa() {
+  return isPairedStudent() || isGuestStudent();
+}
+function gpaCard() {
+  if (!canUseGpa()) return "";
+  return `<button class="card action wide" type="button" data-go="gpa"><div class="row-item"><div><div class="t">${t().gpaEstimator}</div><div class="s note" id="gpaCardSub">${escapeHtml(gpaSummaryLine())}</div></div><span class="chev" aria-hidden="true">›</span></div></button>`;
+}
+function renderGpa() {
+  const node = document.getElementById("view-gpa");
+  if (!(node && view === "gpa")) return;
+  const c = t();
+  const courses = studyState().classes;
+  const estimate = gpaEstimate(courses);
+  const canEdit = canEditClassesOnSite();
+  const stat = (label, value) => `<div class="gpa-stat"><div class="gpa-num">${escapeHtml(gpaNumber(value))}</div><div class="s">${label}</div></div>`;
+  const gradeControl = (course) => canEdit
+    ? `<select class="gpa-grade" data-grade-for="${escapeHtml(course.id)}" aria-label="${escapeHtml(c.gradeForClass(course.subject || ""))}"><option value="">${c.gpaNoGrade}</option>${Object.keys(GRADE_POINTS).map((grade) => `<option value="${grade}"${course.letterGrade === grade ? " selected" : ""}>${grade}</option>`).join("")}</select>`
+    : `<span class="gpa-grade-shown">${escapeHtml(Object.prototype.hasOwnProperty.call(GRADE_POINTS, String(course.letterGrade || "")) ? course.letterGrade : "–")}</span>`;
+  node.innerHTML = `${backBar("classes")}
+    <div class="dash">
+      <div class="card wide">
+        ${estimate ? `<div class="gpa-stats">${stat(c.gpaUnweighted, estimate.unweighted)}${stat(c.gpaWeighted, estimate.weighted)}</div>` : `<p class="muted" style="margin:0;">${canEdit ? c.gpaEmpty : c.gpaEmptyPaired}</p>`}
+        <p class="muted" style="margin:12px 0 0;font-size:0.875rem;">${c.gpaFooter} ${canEdit ? c.gpaStoredHere : c.gpaFromApp}</p>
+      </div>
+      <p class="section">${c.gpaClasses}</p>
+      <div class="card wide date-list">${courses.length ? courses.map((course) => `<div class="date-row gpa-row">
+          <div><div class="t">${escapeHtml(course.subject || c.classesTile)}</div><div class="s">${escapeHtml([course.teacher, levelLabel(course.courseLevel)].filter(Boolean).join(" · "))}</div></div>
+          ${gradeControl(course)}
+        </div>`).join("") : `<p class="muted" style="margin:0;">${canEdit ? c.gpaNeedClasses : c.noClasses}</p>`}</div>
+    </div>`;
+}
+// A website-only student picked a grade (or cleared it) for one of their classes.
+function setGuestLetterGrade(id, grade) {
+  if (!canEditClassesOnSite()) return;
+  const classes = guestClassList();
+  const index = classes.findIndex((item) => item.id === id);
+  if (index < 0) return;
+  classes[index] = Object.assign({}, classes[index], { letterGrade: Object.prototype.hasOwnProperty.call(GRADE_POINTS, grade) ? grade : "" });
+  persistGuestClasses(classes);
+  if (view === "gpa") renderGpa();
+}

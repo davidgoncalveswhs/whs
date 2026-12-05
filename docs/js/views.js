@@ -562,7 +562,7 @@ function renderClasses() {
     node.innerHTML = `<div class="dash">${add}<div class="card wide"><p class="muted" style="margin:0;">${canEditClassesOnSite() ? c.noClassesGuest : c.noClasses}</p></div></div>`;
     return;
   }
-  node.innerHTML = `<div class="dash">` + add + courses.map((course) => `
+  node.innerHTML = `<div class="dash">` + add + gpaCard() + courses.map((course) => `
     <button class="card action" type="button" data-action="openClass" data-class-id="${escapeHtml(course.id)}">
       <div class="t">${escapeHtml(course.subject || t().classesTile)}</div>
       <div class="s">${escapeHtml([course.teacher, levelLabel(course.courseLevel), course.room].filter(Boolean).join(" · "))}</div>
@@ -848,6 +848,7 @@ async function loadStudy() {
     if (view === "classes") renderClasses();
     if (view === "class") renderClassDetail();
     if (view === "study") renderStudy();
+    if (view === "gpa") renderGpa();
     return;
   }
   if (currentRole() !== "student" || !profile || !profile.key) {
@@ -863,6 +864,7 @@ async function loadStudy() {
     if (view === "classes") renderClasses();
     if (view === "class") renderClassDetail();
     if (view === "study") renderStudy();
+    if (view === "gpa") renderGpa();
   } catch (error) {
     const node = document.getElementById("view-classes");
     if (node && view === "classes") node.innerHTML = `<p class="error">${escapeHtml(error.message)}</p>`;

@@ -676,7 +676,7 @@ function renderRegister() {
   document.getElementById("view-register").innerHTML = `<div class="dash">
     <div class="toolbar"><button class="ghost" type="button" data-view="more">${c.back}</button><button class="ghost" type="button" data-go="issuepass">${c.issuePass}</button></div>
     ${staffRegisterCard()}
-    ${canLiftAddressBlock() ? liftBlockCard() : ""}
+    ${canManageAddresses() ? adminIdCard() : ""}
   </div>`;
   cleanUpAddressGrants(false);
 }
@@ -692,57 +692,128 @@ function staffRegisterCard() {
       <div id="staffRegNext"></div>
     </div>`;
 }
-// Administrators only (CloudKit enforces it too): lets accounts an administrator removed from an
-// ID number register it again. The app does the same under Student IDs.
-function canLiftAddressBlock() {
+// Administrators only (CloudKit enforces it too): look up an ID number, remove a registration made
+// by the wrong person, and let removed accounts register again. The app does the same under Student IDs.
+function canManageAddresses() {
   return verifiedStaffRole() === "administrator";
 }
-function liftBlockCard() {
+function adminIdCard() {
   const c = t();
   return `<div class="card wide">
-      <b>${c.liftBlockTitle}</b>
-      <p class="muted" style="margin:6px 0 12px;">${c.liftBlockBody}</p>
-      <label class="sheet-field"><span>${c.staffRegID}</span><input id="liftBlockID" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"></label>
-      <p class="error" id="liftBlockError" role="alert"></p>
-      <button class="ghost" type="button" data-action="liftAddressBlock" id="liftBlockBtn" style="width:100%;">${c.liftBlockCheck}</button>
+      <b>${c.adminIdTitle}</b>
+      <p class="muted" style="margin:6px 0 12px;">${c.adminIdBody}</p>
+      <label class="sheet-field"><span>${c.staffRegID}</span><input id="adminLookupID" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24"></label>
+      <button class="ghost" type="button" data-action="adminIdLookup" id="adminIdLookupBtn" style="width:100%;">${c.adminIdCheck}</button>
+      <div id="adminIdResult" aria-live="polite"></div>
+      <p class="error" id="adminIdError" role="alert"></p>
     </div>`;
 }
-async function liftAddressBlockAction() {
-  if (window._liftBlockBusy || !canLiftAddressBlock()) return;
+function adminIdNote(text, good) {
+  const err = document.getElementById("adminIdError");
+  if (err) { err.className = good ? "ok" : "error"; err.textContent = text || ""; }
+}
+// What the lookup found, with the buttons that act on it.
+function paintAdminId(found, count) {
   const c = t();
-  const input = document.getElementById("liftBlockID");
-  const err = document.getElementById("liftBlockError");
-  const button = document.getElementById("liftBlockBtn");
-  const show = (text, good) => { if (err) { err.className = good ? "ok" : "error"; err.textContent = text; } };
-  const id = String((input && input.value) || "").trim();
-  if (!addrValidID(id)) {
-    show(c.studentIdInvalid, false);
-    return;
+  const node = document.getElementById("adminIdResult");
+  if (!node) return;
+  const lines = [];
+  let remove = "";
+  if (found.state === "found") {
+    lines.push(found.name ? c.issuePassConfirmName.replace("{name}", () => found.name) : c.issuePassConfirmNoName);
+    if (found.registeredAt) {
+      const day = new Date(found.registeredAt).toLocaleDateString(lang === "es" ? "es-US" : "en-US", { month: "short", day: "numeric", year: "numeric" });
+      lines.push(c.issuePassRegisteredOn.replace("{date}", () => day));
+    }
+    if (found.staffMade) lines.push(c.adminIdStaffMade);
+    if (found.otherClaims > 0) lines.push(c.adminIdOthers(found.otherClaims));
+    remove = `<button class="ghost" type="button" data-action="adminRemoveAddress" id="adminRemoveBtn" style="width:100%;margin-top:8px;color:var(--danger);">${c.adminIdRemove}</button>`;
+  } else if (found.state === "missing") {
+    lines.push(c.adminIdMissing);
+  } else {
+    lines.push(c.adminIdLookupFail);
   }
+  let lift = "";
+  if (count > 0) {
+    lines.push(c.adminIdBlocked(count));
+    lift = `<button class="ghost" type="button" data-action="liftAddressBlock" id="liftBlockBtn" style="width:100%;margin-top:8px;">${c.liftBlockButton(count)}</button>`;
+  }
+  node.innerHTML = `<div style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#ddd);">${lines.map((line) => `<p class="muted" style="margin:0 0 6px;">${escapeHtml(line)}</p>`).join("")}${remove}${lift}</div>`;
+}
+// Runs one administrator step with the Apple sign-in in place. `work` returns the message to show.
+async function adminIdStep(buttonId, work) {
+  if (window._adminIdBusy || !canManageAddresses()) return;
+  const c = t();
+  const button = document.getElementById(buttonId);
+  const label = button ? button.textContent : "";
   // Opened now, while this is still the click, in case Apple has to be asked again.
   const renewWindow = window._appleReady && !window._appleNeedsRenew ? null : window.open("", "whsAppleRenew", "width=640,height=720");
-  window._liftBlockBusy = true;
+  window._adminIdBusy = true;
   if (button) { button.disabled = true; button.textContent = c.studentIdWorking; }
-  show("", false);
-  let state = "unavailable";
+  adminIdNote("", false);
+  let note = { text: c.adminIdLookupFail, good: false };
   try {
     await ensureCloud();
-    if (!(await ensureSavedStaffSession(renewWindow))) state = "needsApple";
-    else {
-      const count = await addressBlockCount(id);
-      if (count === null) state = "unavailable";
-      else if (count === 0) state = "none";
-      else if (!(await askSheet(c.liftBlockConfirmTitle, c.liftBlockConfirm(count), c.liftBlockButton(count)))) state = "stopped";
-      else state = await liftAddressBlock(id);
+    note = (await ensureSavedStaffSession(renewWindow)) ? await work() : { text: c.staffRegNeedApple, good: false };
+  } catch (_) { note = { text: c.adminIdLookupFail, good: false }; }
+  window._adminIdBusy = false;
+  const still = document.getElementById(buttonId);
+  if (still) { still.disabled = false; still.textContent = label; }
+  adminIdNote(note.text, note.good);
+}
+async function adminIdLookupAction() {
+  const c = t();
+  const input = document.getElementById("adminLookupID");
+  const id = String((input && input.value) || "").trim();
+  const result = document.getElementById("adminIdResult");
+  if (result) result.innerHTML = "";
+  window._adminIdFound = null;
+  if (!addrValidID(id)) {
+    adminIdNote(c.studentIdInvalid, false);
+    return;
+  }
+  await adminIdStep("adminIdLookupBtn", async () => {
+    // Read now, not from a list a few minutes old: this decides whose card is removed.
+    window._addrDirectory = null;
+    const found = await lookupPassAddress(id);
+    const count = await addressBlockCount(id);
+    if (count === null && found.state !== "found") return { text: c.adminIdLookupFail, good: false };
+    window._adminIdFound = { id, found, count: count || 0 };
+    paintAdminId(found, count || 0);
+    return { text: "", good: true };
+  });
+}
+async function adminRemoveAddressAction() {
+  const c = t();
+  const kept = window._adminIdFound;
+  if (!kept || kept.found.state !== "found") return;
+  if (!(await askSheet(c.adminIdRemoveConfirm(kept.found.name), c.adminIdRemoveBody, c.adminIdRemove))) return;
+  await adminIdStep("adminRemoveBtn", async () => {
+    const done = await adminRemoveAddress(kept.found.tag, kept.id);
+    if (done.state !== "removed") {
+      return { text: { needsApple: c.staffRegNeedApple, notAdmin: c.adminIdNotAdmin }[done.state] || c.adminIdRemoveFail, good: false };
     }
-  } catch (_) { state = "unavailable"; }
-  window._liftBlockBusy = false;
-  if (button) { button.disabled = false; button.textContent = c.liftBlockCheck; }
-  if (state === "lifted" && input) input.value = "";
-  show({
-    lifted: c.liftBlockDone, none: c.liftBlockNone, stopped: "", invalid: c.studentIdInvalid,
-    needsApple: c.staffRegNeedApple, notAdmin: c.liftBlockNotAdmin
-  }[state] ?? c.liftBlockFail, state === "lifted" || state === "none");
+    window._adminIdFound = null;
+    const result = document.getElementById("adminIdResult");
+    if (result) result.innerHTML = "";
+    return { text: done.blocked ? c.adminIdRemovedBlocked : c.adminIdRemoved, good: true };
+  });
+}
+async function liftAddressBlockAction() {
+  const c = t();
+  const kept = window._adminIdFound;
+  if (!kept || !kept.count) return;
+  if (!(await askSheet(c.liftBlockConfirmTitle, c.liftBlockConfirm(kept.count), c.liftBlockButton(kept.count)))) return;
+  await adminIdStep("liftBlockBtn", async () => {
+    const state = await liftAddressBlock(kept.id);
+    if (state !== "lifted" && state !== "none") {
+      return { text: { needsApple: c.staffRegNeedApple, notAdmin: c.adminIdNotAdmin }[state] || c.liftBlockFail, good: false };
+    }
+    window._adminIdFound = null;
+    const result = document.getElementById("adminIdResult");
+    if (result) result.innerHTML = "";
+    return { text: state === "lifted" ? c.liftBlockDone : c.liftBlockNone, good: true };
+  });
 }
 async function staffRegisterAction() {
   if (window._staffRegBusy || !canIssuePass()) return;
@@ -867,7 +938,7 @@ function applyChrome() {
   // Home greets the person; every other screen is titled with its own name, as in the app.
   const screenTitles = {
     news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
-    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, mypasses: c.passesTile,
+    passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, gpa: c.gpaEstimator, mypasses: c.passesTile,
     swipe: c.swipe, classes: c.classes, class: c.classes, study: c.classes
   };
   const screenTitle = (signedIn() && screenTitles[view]) || "";
@@ -938,7 +1009,7 @@ function applyChrome() {
   tabs.classList.toggle("with-classes", tabItems.length > 3);
   // A screen opened from a tab keeps that tab lit, so it is always clear where Back leads.
   const tabHome = {
-    class: "classes", study: "classes",
+    class: "classes", study: "classes", gpa: "classes",
     news: "home", lunch: "home", swipe: "home", mypasses: "home",
     passes: "more", issuepass: "more", register: "more", audit: "more", dates: "more"
   };
@@ -950,7 +1021,7 @@ function show(id) {
   view = id;
   if (id !== "study") document.body.classList.remove("ql-open");
   closeSheet();
-  ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "dates", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
+  ["home", "news", "lunch", "contacts", "more", "posts", "passes", "audit", "issuepass", "register", "dates", "gpa", "mypasses", "swipe", "classes", "class", "study"].forEach((name) => {
     const node = document.getElementById("view-" + name);
     if (node) node.classList.toggle("hidden", name !== id);
   });
@@ -1041,4 +1112,12 @@ function show(id) {
     renderRegister();
   }
   if (id === "dates") renderDates();
+  if (id === "gpa") {
+    if (!canUseGpa()) {
+      show("home");
+      return;
+    }
+    renderGpa();
+    loadStudy();
+  }
 }

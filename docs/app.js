@@ -299,6 +299,8 @@ document.body.addEventListener("click", (event) => {
     if (name === "auditRefresh") loadAuditLog(true);
     if (name === "staffRegisterId") staffRegisterAction();
     if (name === "liftAddressBlock") liftAddressBlockAction();
+    if (name === "adminIdLookup") adminIdLookupAction();
+    if (name === "adminRemoveAddress") adminRemoveAddressAction();
     if (name === "checkSetupCode") checkSetupCode(true);
     if (name === "newSetupCode") newSetupCode();
     if (name === "saveStudentId") studentIDAction(false);
@@ -443,6 +445,7 @@ document.body.addEventListener("input", (event) => {
   if (event.target.id === "auditQuery") paintAuditLog();
 });
 document.body.addEventListener("change", (event) => {
+  if (event.target.dataset && event.target.dataset.gradeFor) setGuestLetterGrade(event.target.dataset.gradeFor, event.target.value);
   if (event.target.id === "guestRole") {
     const err = document.getElementById("setupError");
     if (err) err.textContent = "";

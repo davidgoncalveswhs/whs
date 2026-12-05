@@ -499,6 +499,12 @@
     .date-row:last-child { padding-bottom: 0; }
     .date-row .t { font-weight: 600; }
     .date-list.past { opacity: 0.72; }
+    .gpa-stats { display: flex; gap: 28px; }
+    .gpa-num { font-family: var(--font-display); font-size: 2.25rem; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .gpa-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .gpa-row > div { min-width: 0; }
+    select.gpa-grade { width: auto; min-width: 84px; flex: none; margin: 0; }
+    .gpa-grade-shown { font-weight: 700; font-variant-numeric: tabular-nums; flex: none; }
     .new-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--orange); margin-left: 8px; vertical-align: middle; }
     .web-code.is-hidden { filter: blur(9px); user-select: none; -webkit-user-select: none; }
     /* Visible focus for keyboard users (WCAG 2.4.7). */
@@ -620,6 +626,7 @@
       <section id="view-issuepass" class="hidden"></section>
       <section id="view-register" class="hidden"></section>
       <section id="view-dates" class="hidden"></section>
+      <section id="view-gpa" class="hidden"></section>
       <section id="view-mypasses" class="hidden"></section>
       <section id="view-swipe" class="hidden"></section>
       <section id="view-classes" class="hidden"></section>
@@ -708,16 +715,16 @@
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
   <!-- App code, in load order. Each file shares one global scope with the others. -->
-  <script src="./js/strings.js?v=30"></script>
+  <script src="./js/strings.js?v=31"></script>
   <script src="./js/core.js?v=24"></script>
   <script src="./js/cloud.js?v=17"></script>
   <script src="./js/address.js?v=6"></script>
   <script src="./js/qr.js?v=1"></script>
-  <script src="./js/staff.js?v=27"></script>
-  <script src="./js/school.js?v=1"></script>
-  <script src="./js/views.js?v=24"></script>
-  <script src="./js/passes.js?v=28"></script>
+  <script src="./js/staff.js?v=28"></script>
+  <script src="./js/school.js?v=2"></script>
+  <script src="./js/views.js?v=25"></script>
+  <script src="./js/passes.js?v=29"></script>
   <script src="./js/news.js?v=18"></script>
-  <script src="./app.js?v=23"></script>
+  <script src="./app.js?v=24"></script>
 </body>
 </html>

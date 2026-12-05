@@ -704,7 +704,7 @@ window.runWhsChecks = async function runWhsChecks() {
     lookWith(true, [listRecord([{ u: "_a", i: addr.id }, { u: "_b", i: "7777" }, { u: "_c", i: addr.id }])]);
     check(await addressBlockCount(addr.id) === 2 && await addressBlockCount("7777") === 1 && await addressBlockCount("8888") === 0, "the block list says how many accounts are blocked from an ID");
     check(await liftAddressBlock(addr.id) === "notAdmin" && liftOps.length === 0, "only an administrator can lift a block");
-    stub("fetchStaffRole", async (user) => (!user || user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: "none" }));
+    stub("fetchStaffRole", async (user) => (!user || user === "_admin" ? { state: "staff", role: "administrator" } : user === "_teacher" ? { state: "staff", role: "teacher" } : { state: user === "_down" ? "error" : "none" }));
     check(await liftAddressBlock("00-1234 56") === "lifted" && liftOps.length === 1 && liftOps[0].operationType === "update" && liftOps[0].record.recordChangeTag === "tag1"
       && liftOps[0].record.fields.dates.value === STAFF_BODY_PREFIX + JSON.stringify([{ u: "_b", i: "7777" }]) && liftOps[0].record.fields.kind.value === "addrblock"
       && liftAudits.join() === "lift_address_block", "lifting a block removes only that ID's entries and is written to the audit log");
@@ -722,6 +722,61 @@ window.runWhsChecks = async function runWhsChecks() {
     check(await addressBlockCount(addr.id) === null && await liftAddressBlock(addr.id) === "unavailable" && liftOps.length === 0, "a block list that couldn't be read is left alone");
     stub("ckWebAuthToken", () => "");
     check(await liftAddressBlock(addr.id) === "needsApple", "lifting a block needs the Apple sign-in");
+
+    // Removing a registration (administrators): the account is blocked first, then the card is deleted.
+    stub("ckWebAuthToken", () => "test");
+    const removable = (creator) => Object.assign(cardRecord(creator), { recordChangeTag: "card1" });
+    liftAnswer = { records: [{ recordName: "x" }] };
+    liftOps = []; liftAudits = [];
+    lookWith(true, [removable("_student"), listRecord([{ u: "_b", i: "7777" }])]);
+    let removed = await adminRemoveAddress(addr.tag, addr.id);
+    check(removed.state === "removed" && removed.blocked === true && liftOps.length === 2
+      && liftOps[0].operationType === "update" && liftOps[0].record.recordName === ADDR_BLOCKS_NAME && liftOps[0].record.recordChangeTag === "tag1"
+      && liftOps[0].record.fields.dates.value === STAFF_BODY_PREFIX + JSON.stringify([{ u: "_b", i: "7777" }, { u: "_student", i: addr.id }])
+      && liftOps[1].operationType === "delete" && liftOps[1].record.recordName === "addr.v2.79" && liftOps[1].record.recordChangeTag === "card1"
+      && liftAudits.join() === "remove_address" && window._addrDirectory === null, "removing a registration blocks the account for that ID, then deletes that card");
+    liftOps = []; liftAudits = [];
+    lookWith(true, [removable("_student")]);
+    removed = await adminRemoveAddress(addr.tag, addr.id);
+    check(removed.state === "removed" && liftOps.length === 2 && liftOps[0].operationType === "create" && liftOps[0].record.recordType === "WHSTeacherPass"
+      && liftOps[0].record.fields.kind.value === "addrblock" && liftOps[0].record.fields.dates.value === STAFF_BODY_PREFIX + JSON.stringify([{ u: "_student", i: addr.id }]), "the first block starts the list");
+    liftOps = [];
+    lookWith(true, [removable("_student"), listRecord([{ u: "_student", i: addr.id }])]);
+    removed = await adminRemoveAddress(addr.tag, addr.id);
+    check(removed.state === "removed" && removed.blocked === true && liftOps.length === 1 && liftOps[0].operationType === "delete", "an account already blocked for the ID isn't added twice");
+    liftOps = [];
+    lookWith(true, [removable("_teacher"), listRecord([{ u: "_b", i: "7777" }])]);
+    removed = await adminRemoveAddress(addr.tag, addr.id);
+    check(removed.state === "removed" && removed.blocked === false && liftOps.length === 1 && liftOps[0].operationType === "delete" && liftOps[0].record.recordName === "addr.v2.79", "a card staff made is deleted without blocking that staff member");
+    liftOps = [];
+    let staleDeleted = [];
+    stub("deleteOwnRecords", async (names) => { staleDeleted = staleDeleted.concat(names); return true; });
+    lookWith(true, [removable("_student"), listRecord([{ u: "_x", i: "7777" }], "_teacher")]);
+    removed = await adminRemoveAddress(addr.tag, addr.id);
+    check(removed.state === "removed" && staleDeleted.join() === ADDR_BLOCKS_NAME && liftOps[0].operationType === "create"
+      && liftOps[0].record.fields.dates.value === STAFF_BODY_PREFIX + JSON.stringify([{ u: "_student", i: addr.id }]), "a list administrators didn't write is replaced, not added to");
+    liftOps = []; liftAudits = [];
+    lookWith(true, []);
+    removed = await adminRemoveAddress(addr.tag, addr.id);
+    check(removed.state === "removed" && removed.blocked === false && liftOps.length === 0 && liftAudits.length === 0, "a card that is already gone needs nothing");
+    const otherTag = addrNewTag();
+    lookWith(true, [Object.assign(removable("_student"), { recordName: addrCardRecordName(otherTag) })]);
+    removed = await adminRemoveAddress(otherTag, addr.id);
+    check(removed.state === "removed" && liftOps.length === 0, "a slot that now holds someone else's card is left alone");
+    lookWith(true, [removable("")]);
+    check((await adminRemoveAddress(addr.tag, addr.id)).state === "unavailable" && liftOps.length === 0, "a card whose creator isn't known is not removed");
+    lookWith(true, [removable("_down")]);
+    check((await adminRemoveAddress(addr.tag, addr.id)).state === "unavailable" && liftOps.length === 0, "nothing is removed when the creator's role couldn't be checked");
+    liftOps = [];
+    lookWith(true, [removable("_student"), listRecord([])]);
+    liftAnswer = { records: [{ recordName: ADDR_BLOCKS_NAME, serverErrorCode: "CONFLICT" }] };
+    check((await adminRemoveAddress(addr.tag, addr.id)).state === "unavailable" && liftOps.length === 1 && liftAudits.length === 0, "the card stays when the block couldn't be saved");
+    liftOps = [];
+    lookWith(false, []);
+    check((await adminRemoveAddress(addr.tag, addr.id)).state === "unavailable" && (await adminRemoveAddress("nope", addr.id)).state === "invalid" && (await adminRemoveAddress(addr.tag, "12")).state === "invalid" && liftOps.length === 0, "a removal that can't be checked, or isn't valid, changes nothing");
+    stub("fetchStaffRole", async (user) => (user === "_admin" ? { state: "staff", role: "administrator" } : !user || user === "_teacher" ? { state: "staff", role: "teacher" } : { state: "none" }));
+    lookWith(true, [removable("_student")]);
+    check((await adminRemoveAddress(addr.tag, addr.id)).state === "notAdmin" && liftOps.length === 0, "a teacher can't remove a registration");
     window._addrDirectory = null;
     check(collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSWebProfile", fields: {} }, { recordName: "cleared.P-8", recordType: "WHSWebProfile", fields: {} }]).size === 0
       && collectRevokedIDs([{ recordName: "revoked.P-9", recordType: "WHSTeacherPass", fields: {} }]).has("p-9")
@@ -986,10 +1041,82 @@ window.runWhsChecks = async function runWhsChecks() {
     check(handbook.ok && /pdf/i.test(handbook.headers.get("content-type") || ""), "the handbook PDF is on the site");
     asRole("administrator");
     show("register");
-    check(!!document.getElementById("liftBlockID") && !!document.querySelector('[data-action="liftAddressBlock"]'), "an administrator sees the block lifting card");
+    check(!!document.getElementById("adminLookupID") && !!document.querySelector('[data-action="adminIdLookup"]'), "an administrator sees the ID lookup card");
+    // The lookup shows who holds the ID and offers the two actions.
+    stub("ensureCloud", async () => {});
+    stub("ensureSavedStaffSession", async () => true);
+    stub("lookupPassAddress", async () => ({ state: "found", tag: addr.tag, name: "José Ñandú", registeredAt: 1700000000000, staffMade: false, otherClaims: 1 }));
+    stub("addressBlockCount", async () => 2);
+    document.getElementById("adminLookupID").value = addr.id;
+    await adminIdLookupAction();
+    const adminResult = document.getElementById("adminIdResult");
+    check(/José Ñandú/.test(adminResult.textContent) && !!adminResult.querySelector('[data-action="adminRemoveAddress"]') && !!adminResult.querySelector('[data-action="liftAddressBlock"]')
+      && window._adminIdFound.id === addr.id && document.getElementById("adminIdLookupBtn").disabled === false, "the lookup shows who an ID is registered to, with remove and lift buttons");
+    let removeArgs = null;
+    stub("askSheet", async () => true);
+    stub("adminRemoveAddress", async (tag, id) => { removeArgs = [tag, id]; return { state: "removed", blocked: true }; });
+    await adminRemoveAddressAction();
+    check(removeArgs && removeArgs[0] === addr.tag && removeArgs[1] === addr.id && adminResult.innerHTML === "" && document.getElementById("adminIdError").className === "ok" && document.getElementById("adminIdError").textContent === t().adminIdRemovedBlocked, "removing from the lookup removes that card and says the account is blocked");
+    stub("lookupPassAddress", async () => ({ state: "missing" }));
+    stub("addressBlockCount", async () => 0);
+    await adminIdLookupAction();
+    check(adminResult.textContent === t().adminIdMissing && !adminResult.querySelector("button"), "an ID nobody registered offers nothing to remove");
+    stub("askSheet", async () => false);
+    stub("lookupPassAddress", async () => ({ state: "found", tag: addr.tag, name: "", registeredAt: 0, staffMade: true, otherClaims: 0 }));
+    await adminIdLookupAction();
+    removeArgs = null;
+    await adminRemoveAddressAction();
+    check(removeArgs === null && !!adminResult.querySelector('[data-action="adminRemoveAddress"]') && !adminResult.querySelector('[data-action="liftAddressBlock"]'), "nothing is removed unless the administrator confirms");
+    document.getElementById("adminLookupID").value = "12";
+    await adminIdLookupAction();
+    check(document.getElementById("adminIdError").textContent === t().studentIdInvalid && window._adminIdFound === null, "an invalid ID is not looked up");
+    restore();
     asRole("teacher");
     show("register");
-    check(!document.getElementById("liftBlockID") && !!document.getElementById("regStudentID"), "a teacher registers IDs but can't lift blocks");
+    check(!document.getElementById("adminLookupID") && !!document.getElementById("regStudentID"), "a teacher registers IDs but doesn't get the administrator's lookup");
+
+    // GPA estimator: the app's arithmetic, on the grades already kept with each class.
+    const gpaClasses = [
+      { id: "c1", subject: "Algebra", teacher: "R", courseLevel: "Honors", letterGrade: "A" },
+      { id: "c2", subject: "Biology", teacher: "S", courseLevel: "AP", letterGrade: "A" },
+      { id: "c3", subject: "English", teacher: "T", courseLevel: "College Prep", letterGrade: "B+" },
+      { id: "c4", subject: "Art", teacher: "U", courseLevel: "Elective", letterGrade: "" },
+      { id: "c5", subject: "Gym", teacher: "V", courseLevel: "College Prep", letterGrade: "Z" }
+    ];
+    const gpa = gpaEstimate(gpaClasses);
+    check(gpa.graded === 3 && Math.abs(gpa.unweighted - 11.3 / 3) < 1e-9 && Math.abs(gpa.weighted - (4.5 + 5 + 3.3) / 3) < 1e-9, "the GPA estimate averages graded classes, with Honors +0.5 and AP +1.0 capped at 5.0");
+    check(gpaEstimate([]) === null && gpaEstimate([{ letterGrade: "" }, { letterGrade: "toString" }]) === null && gpaEstimate([{ letterGrade: "F", courseLevel: "Dual Enrollment" }]).weighted === 1, "no grades means no estimate, and only real letter grades count");
+    asRole("student");
+    profile.classes = gpaClasses.map((course) => Object.assign({}, course));
+    stub("storeProfile", () => {});
+    lang = "en";
+    show("classes");
+    check(!!document.querySelector('#view-classes [data-go="gpa"]') && document.getElementById("gpaCardSub").textContent === "3.77 UW · 4.27 W", "Classes shows the GPA estimate");
+    show("gpa");
+    const gpaView = document.getElementById("view-gpa");
+    check(view === "gpa" && gpaView.querySelectorAll(".gpa-num").length === 2 && gpaView.querySelectorAll("select.gpa-grade").length === 5 && gpaView.querySelector('select[data-grade-for="c3"]').value === "B+" && gpaView.querySelector('select[data-grade-for="c5"]').value === "", "a website-only student sees a grade picker for each class");
+    setGuestLetterGrade("c4", "A-");
+    check(profile.classes[3].letterGrade === "A-" && gpaEstimate(studyState().classes).graded === 4 && document.querySelector('#view-gpa select[data-grade-for="c4"]').value === "A-", "picking a grade saves it with the class and updates the estimate");
+    setGuestLetterGrade("c4", "nonsense");
+    setGuestLetterGrade("missing", "A");
+    check(profile.classes[3].letterGrade === "" && profile.classes.length === 5, "anything that isn't a letter grade clears it");
+    lang = "es";
+    show("gpa");
+    check(/3,77|3\.77/.test(document.querySelector("#view-gpa .gpa-num").textContent) && document.title === "Estimador de GPA · WHS", "the GPA page reads in Spanish");
+    lang = "en";
+    stub("isGuest", () => false);
+    stub("hasWebKey", () => true);
+    stub("loadStudy", async () => {});
+    window._study = { classes: gpaClasses, spanish: {}, english: {} };
+    show("gpa");
+    check(isPairedStudent() && !document.querySelector("#view-gpa select") && document.querySelectorAll("#view-gpa .gpa-grade-shown").length === 5 && document.getElementById("view-gpa").textContent.includes(t().gpaFromApp), "a student paired with the app sees the grades set there, read-only");
+    setGuestLetterGrade("c1", "F");
+    check(window._study.classes[0].letterGrade === "A", "and can't change them on the website");
+    restore();
+    window._study = null;
+    asRole("parent");
+    show("gpa");
+    check(view === "home" && !gpaCard(), "the GPA estimator is for students only");
     lang = langBefore;
     restore();
     profile = null;
