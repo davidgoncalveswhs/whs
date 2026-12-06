@@ -195,6 +195,28 @@ function returnToCodeGate() {
   signOutThisDevice("");
 }
 
+// A button that started something slow is switched off, and says so, until it finishes.
+function busyWhile(button, work) {
+  if (!button || button.disabled) return work;
+  const words = button.textContent;
+  button.disabled = true;
+  button.textContent = t().studentIdWorking;
+  const done = () => {
+    if (!document.contains(button)) return;
+    button.disabled = false;
+    button.textContent = words;
+  };
+  Promise.resolve(work).then(done, done);
+  return work;
+}
+// Return in a form's field presses that form's main button.
+const RETURN_PRESSES = {
+  issueStudent: "#issuePassBtn", issueStudentID: "#issuePassBtn", issueDestination: "#issuePassBtn",
+  regStudentID: "#staffRegisterId", regStudentName: "#staffRegisterId", regSetupCode: "#staffRegisterId",
+  adminLookupID: "#adminIdLookupBtn", studentIdInput: "#saveStudentId",
+  planAgendaTitle: '[data-plan-act="agendaAdd"]', planAgendaDay: '[data-plan-act="agendaAdd"]',
+  classSubject: '[data-action="saveClass"]', classTeacher: '[data-action="saveClass"]', classRoom: '[data-action="saveClass"]', classClassroom: '[data-action="saveClass"]'
+};
 // Says "Copied" on a copy button for a moment, then puts its own words back.
 function flashCopied(button) {
   if (!button || button.dataset.copied) return;
@@ -222,11 +244,11 @@ async function enterWithCodeNow() {
   gateError.textContent = "";
   const key = normalizeCode(webCode.value);
   if (key.length < 8) {
-    gateError.textContent = t().gateFail;
+    gateError.textContent = t().gateShort;
     return;
   }
   if (!schoolToken()) {
-    gateError.textContent = t().gateFail;
+    gateError.textContent = t().loadFail;
     return;
   }
   try { await ensureCloud({ skipAuth: true }); } catch (_) {}
@@ -303,7 +325,7 @@ document.body.addEventListener("click", (event) => {
       }
     }
     if (name === "askDeleteNews") confirmDeleteNews(action.dataset.newsId || "");
-    if (name === "deleteNews") deleteNewsPost(action.dataset.newsId || "");
+    if (name === "deleteNews") busyWhile(action, deleteNewsPost(action.dataset.newsId || ""));
     if (name === "pickNewsImage") {
       const picker = document.getElementById("newsImage");
       if (picker) picker.click();
@@ -324,15 +346,22 @@ document.body.addEventListener("click", (event) => {
     if (name === "signOutOnly") signOutThisDevice("");
     if (name === "toggleWebCode") setWebCodeShown(!window._webCodeShown);
     if (name === "auditMore") loadAuditLog(false);
-    if (name === "auditRefresh") loadAuditLog(true);
+    if (name === "auditRefresh") busyWhile(action, loadAuditLog(true));
     if (name === "staffRegisterId") staffRegisterAction();
     if (name === "liftAddressBlock") liftAddressBlockAction();
     if (name === "adminIdLookup") adminIdLookupAction();
     if (name === "adminRemoveAddress") adminRemoveAddressAction();
     if (name === "checkSetupCode") checkSetupCode(true);
-    if (name === "newSetupCode") newSetupCode();
+    if (name === "newSetupCode") {
+      // Asking again gives up a registration that works, so it is asked first.
+      if (localAddressAccess()) {
+        askSheet(t().setupAgainTitle, t().setupAgainBody, action.textContent.trim()).then((yes) => { if (yes) newSetupCode(); });
+      } else newSetupCode();
+    }
     if (name === "saveStudentId") studentIDAction(false);
-    if (name === "removeStudentId") studentIDAction(true);
+    if (name === "removeStudentId") {
+      askSheet(t().studentIdRemoveTitle, t().studentIdRemoveBody, t().studentIdRemove).then((yes) => { if (yes) studentIDAction(true); });
+    }
     if (name === "askResetWebCode") askResetWebCode();
     if (name === "confirmResetWebCode") resetWebCode();
     if (name === "copyWebCode") {
@@ -354,12 +383,13 @@ document.body.addEventListener("click", (event) => {
     if (name === "askDeletePass") confirmDeletePass(action.dataset.passId || "");
     if (name === "deletePass") handleDeletePass(action.dataset.passId || "");
     if (name === "askRevokePass") confirmRevokePass(action.dataset.passId || "");
-    if (name === "revokePass") handleRevokePass(action.dataset.passId || "");
+    if (name === "revokePass") busyWhile(action, handleRevokePass(action.dataset.passId || ""));
     if (name === "askClearPassLog") confirmClearPassLog();
     if (name === "clearPassLog") handleClearPassLog();
     if (name === "finishPassWipe") finishPassWipe();
     if (name === "finishIssuePass") finishIssuePass();
     if (name === "openClass") {
+      window._studyBack = null;
       window._studyTitle = "";
       window._classID = action.dataset.classId || "";
       show("class");
@@ -400,6 +430,21 @@ document.body.addEventListener("click", (event) => {
       }
     }
     if (name === "qlAgain") startLearnQuiz((window._ql && window._ql.setId) || "");
+    if (name === "studyBack") {
+      const from = window._studyBack;
+      window._studyBack = null;
+      if (from) {
+        window._studyMode = from.mode;
+        window._studyTitle = from.title;
+        applyChrome();
+        renderStudy();
+        window.scrollTo(0, 0);
+      }
+    }
+    if (name === "openList" || name === "openFile") {
+      const here = window._studyMode || {};
+      window._studyBack = view === "study" && ["lists", "folder"].includes(here.type) ? { mode: here, title: window._studyTitle } : null;
+    }
     if (name === "openList") {
       window._studyPairs = pairsFromList(action.dataset.kind || "spanish", action.dataset.folder || "", action.dataset.list || "");
       // A quiz on one of the app's own word lists can be added to the app's quiz history.
@@ -475,7 +520,7 @@ document.body.addEventListener("click", (event) => {
     confirmRemoveProfile();
   }
   if (event.target.id === "openPasses") show("passes");
-  if (event.target.id === "refreshPasses") loadPasses();
+  if (event.target.id === "refreshPasses") busyWhile(event.target, loadPasses());
   if (event.target.closest("#bell")) show("news");
   if (event.target.closest("#me")) show("more");
   if (event.target.id === "skipSite" || event.target.closest("#skipSite")) showGuestStep();
@@ -513,6 +558,14 @@ document.body.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && (event.target.id === "guestName" || event.target.id === "guestGrade")) {
     event.preventDefault();
     enterGuest();
+  }
+  const press = event.key === "Enter" && !event.isComposing && event.target.tagName === "INPUT" && RETURN_PRESSES[event.target.id];
+  if (press) {
+    const button = document.querySelector(press);
+    if (button && !button.disabled) {
+      event.preventDefault();
+      button.click();
+    }
   }
   if (event.key === "Escape") {
     // The full-screen practice closes first when it is what is showing.

@@ -60,7 +60,7 @@ function renderHome() {
     const swipeTile = `<button class="card action hero-pass wide" type="button" data-go="swipe">
         <div class="row-item">
           <img class="tile-swipe" id="swipeTileMark" src="./SwipeCard.png" alt="">
-          <div><div class="t">${c.swipe}</div><div class="s" id="swipeTileSub">${c.swipeSub}</div></div>
+          <div><div class="t">${c.swipe}</div><div class="s" id="swipeTileSub">${swipeSubtitle(false)}</div></div>
           <span class="chev" aria-hidden="true">›</span>
         </div>
       </button>`;
@@ -167,7 +167,8 @@ function renderStaff(query) {
 
 function swipeSubtitle(hasPhoto) {
   const c = t();
-  if (!hasPhoto) return c.swipeSub;
+  // A student with the app adds the photo there; the website only shows it.
+  if (!hasPhoto) return isPairedStudent() ? c.swipeSubApp : c.swipeSub;
   const name = (profile && (profile.firstName || profile.displayName)) || "";
   const grade = profile && profile.grade ? `${c.grade} ${profile.grade}` : "";
   return [name, grade].filter(Boolean).join(" · ") || c.swipe;
@@ -668,8 +669,12 @@ function renderStudy() {
   const node = document.getElementById("view-study");
   if (!(node && view === "study")) return;
   const c = t();
-  const back = `<div class="toolbar"><button class="ghost" type="button" data-action="openClass" data-class-id="${escapeHtml(window._classID || "")}">${c.back}</button></div>`;
   const mode = window._studyMode || {};
+  // A list or file opened from a page of lists goes back to that page; everything else to the class.
+  const inner = window._studyBack && ["cards", "quiz", "file"].includes(mode.type);
+  const back = inner
+    ? `<div class="toolbar"><button class="ghost" type="button" data-action="studyBack">${c.back}</button></div>`
+    : `<div class="toolbar"><button class="ghost" type="button" data-action="openClass" data-class-id="${escapeHtml(window._classID || "")}">${c.back}</button></div>`;
   document.body.classList.toggle("ql-open", mode.type === "learn");
   if (mode.type === "phone") {
     node.innerHTML = `${back}<div class="card wide"><p class="muted" style="margin:0;">${c.openOnPhone}</p></div>${openAppButton("classes")}`;
@@ -846,7 +851,7 @@ function renderLearnQuiz() {
       <div class="ql-summary">
         <div class="t">${c.quizDone}</div>
         <p class="muted">${c.correct}: ${ql.correct} / ${total}</p>
-        <button class="ql-go" type="button" data-action="qlAgain">${c.practiceAgain}</button>
+        <button class="ql-go" type="button" data-action="qlAgain">${c.quizAgain}</button>
       </div>
     </div>`;
   }
@@ -870,7 +875,7 @@ function renderLearnQuiz() {
         else if (ql.revealed) cls += " dim";
         return `<button class="${cls}" type="button" data-action="qlPick" data-pick="${escapeHtml(choice)}">${escapeHtml(choice)}</button>`;
       }).join("")}
-      ${ql.revealed ? `<button class="ql-go" type="button" data-action="qlContinue">${ql.index + 1 >= total ? c.quizFinish : c.continueBtn}</button>` : ""}
+      ${ql.revealed ? `<button class="ql-go" type="button" data-action="qlContinue">${ql.index + 1 >= total ? c.quizFinish : c.next}</button>` : ""}
     </div>
   </div>`;
 }
@@ -892,6 +897,7 @@ function startQuiz(pairs) {
 
 function openResource(classID, resourceID) {
   window._classID = classID;
+  window._studyBack = null;
   const course = classById(classID);
   const resource = resourcesFor(course || { category: "" }).find((item) => item.id === resourceID);
   // Looked up when shown, so a built-in title follows a change of language.

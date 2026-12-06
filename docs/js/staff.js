@@ -933,7 +933,7 @@ function applyChrome() {
   const name = profile ? profile.displayName : "";
   // Home greets the person; every other screen is titled with its own name, as in the app.
   const screenTitles = {
-    news: c.news, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
+    news: c.newsFeed, lunch: c.lunchMenu, contacts: c.contacts, more: c.more, posts: c.postsNav,
     passes: c.openPasses, audit: c.auditTitle, issuepass: c.issuePass, register: c.staffRegTitle, dates: c.importantDates, gpa: c.gpaEstimator, credits: c.creditTracker, capstone: c.capstonePlanner, nextyear: c.nextYearSchedule, locker: c.lockerAndDevice, myagenda: c.myAgenda, planning: c.morePlanning, mypasses: c.passesTile,
     swipe: c.swipe, classes: c.classes, class: ((typeof classById === "function" && classById(window._classID)) || {}).subject || c.classes, study: (typeof window._studyTitle === "function" ? window._studyTitle() : window._studyTitle) || c.classes
   };
@@ -996,7 +996,7 @@ function applyChrome() {
   if (guestTitle) guestTitle.textContent = c.guestTitle;
   if (guestBody) guestBody.textContent = c.guestBody;
   document.getElementById("bell").innerHTML = icons.bell;
-  document.getElementById("bell").setAttribute("aria-label", c.news);
+  document.getElementById("bell").setAttribute("aria-label", c.newsFeed);
   document.getElementById("me").setAttribute("aria-label", c.more);
   const booksIco = '<span class="tab-glyph tone" style="--glyph:url(./books-vertical.png)"></span>';
   const contactsIco = '<span class="tab-glyph tone" style="--glyph:url(./person-crop-rectangle-stack.png)"></span>';

@@ -1412,6 +1412,31 @@ window.runWhsChecks = async function runWhsChecks() {
     confirmSignOutOnly();
     check(document.getElementById("sheetCard").getAttribute("role") === "dialog" && document.activeElement === document.getElementById("sheetCard") && !document.getElementById("sheetCard").textContent.includes(t().signOutCancel), "a sheet takes the focus, and signing out offers a plain Cancel");
     closeSheet();
+    // Return presses a form's main button, and Back from a file returns to the folder it was opened from.
+    const probeField = document.createElement("input");
+    probeField.id = "adminLookupID";
+    const probeButton = document.createElement("button");
+    probeButton.id = "adminIdLookupBtn";
+    let probeHits = 0;
+    probeButton.addEventListener("click", () => { probeHits += 1; });
+    document.body.prepend(probeField, probeButton);
+    probeField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    probeButton.disabled = true;
+    probeField.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    probeField.remove();
+    probeButton.remove();
+    check(probeHits === 1, "Return in a form's field presses its button once, and not while it is busy");
+    window._studyBack = null;
+    window._studyMode = { type: "folder" };
+    window._studyTitle = "Folder";
+    show("study");
+    renderStudy();
+    const studyClassBack = !!document.querySelector('#view-study .toolbar [data-action="openClass"]');
+    document.querySelector('#view-study [data-action="openFile"]').click();
+    const studyFileBack = document.querySelector('#view-study .toolbar [data-action="studyBack"]');
+    if (studyFileBack) studyFileBack.click();
+    check(studyClassBack && !!studyFileBack && window._studyMode.type === "folder" && !!document.querySelector('#view-study [data-action="openFile"]') && !!document.querySelector('#view-study .toolbar [data-action="openClass"]'), "Back from a file returns to its folder, and from the folder to the class");
+    show("planning");
     // Buttons that open the app, on an iPhone or iPad only.
     window._study = { classes: [], spanish: {}, english: {}, plan: null };
     forgetPlanEdits();
