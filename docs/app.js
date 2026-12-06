@@ -138,8 +138,10 @@ async function loadPasses() {
   if (window._passLogList && window._passLogList.length) paintPassLog();
   if (!(await ensureCloud())) {
     window._passLoadBusy = false;
-    if (!document.getElementById("passes")) {
-      node.insertAdjacentHTML("beforeend", `<div class="card"><p class="muted">${c.adminHint}</p></div>`);
+    // Nothing to show and no way to load it: say so instead of leaving "Loading…" up.
+    const list = document.getElementById("passes");
+    if (list && !(window._passLogList && window._passLogList.length)) {
+      list.innerHTML = `<div class="card wide"><p class="error" role="alert" style="margin:0;">${c.adminHint}</p></div>`;
     }
     return;
   }
