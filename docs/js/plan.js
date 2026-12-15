@@ -547,12 +547,14 @@ function planHasContent(plan) {
     || plan.nextYear.length > 0 || !!(plan.locker.number || plan.locker.gym || plan.locker.chromebook) || plan.agenda.length > 0);
 }
 function keepPlanForApp() {
+  if (sharedStudentComputer()) return false;
   const plan = isGuestStudent() ? guestPlan() : null;
   if (!planHasContent(plan)) return false;
   try { localStorage.setItem(PLAN_CARRY_KEY, JSON.stringify({ at: Date.now(), plan })); } catch (_) { return false; }
   return true;
 }
 function carriedPlan() {
+  if (sharedStudentComputer()) return null;
   let kept = null;
   try { kept = JSON.parse(localStorage.getItem(PLAN_CARRY_KEY) || "null"); } catch (_) {}
   if (!planIsObject(kept)) return null;
@@ -741,6 +743,7 @@ function agendaPage(plan) {
       <div class="t" style="margin-bottom:12px;">${c.agendaAddTitle}</div>
       <label class="sheet-field"><span>${c.agendaWhat}</span><input id="planAgendaTitle" type="text" maxlength="${PLAN_LIMITS.line}" autocomplete="off" data-fk="agenda-title"></label>
       <label class="sheet-field"><span>${c.agendaWhen}</span><input id="planAgendaDay" type="date" data-fk="agenda-day"></label>
+      <p class="muted">${c.agendaPrivacy}</p>
       <label class="sheet-field"><span>${c.agendaDetails}</span><textarea id="planAgendaDetails" rows="2" maxlength="${PLAN_LIMITS.note}"></textarea></label>
       <p class="error" id="planAgendaError" role="alert"></p>
       <button type="button" class="primary" data-plan-act="agendaAdd" data-fk="agenda-add">${c.agendaAdd}</button>

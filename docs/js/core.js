@@ -167,9 +167,29 @@ async function unlockStoredProfile() {
     return false;
   }
 }
+// Keep the choice for this tab, including reloads. Never remove another user's stored plan.
+function sharedStudentComputer() {
+  return document.getElementById("sharedComputer")?.checked === true;
+}
+function updateSharedChoice() {
+  const shared = sharedStudentComputer();
+  try { sessionStorage.setItem("whsSharedComputer", shared ? "1" : "0"); } catch (_) {}
+  for (const id of ["keepSignedIn", "guestKeepSignedIn"]) {
+    const box = document.getElementById(id);
+    if (!box) continue;
+    if (shared) box.checked = false;
+    box.disabled = shared;
+  }
+}
+const sharedChoice = document.getElementById("sharedComputer");
+if (sharedChoice) {
+  try { sharedChoice.checked = sessionStorage.getItem("whsSharedComputer") === "1"; } catch (_) {}
+  sharedChoice.addEventListener("change", updateSharedChoice);
+  updateSharedChoice();
+}
 function wantsToStaySignedIn(id) {
   const box = document.getElementById(id);
-  return !box || box.checked;
+  return !sharedStudentComputer() && !!box?.checked;
 }
 // Call after the student types or gets a code. Saves the device key only if they chose to stay
 // signed in, keeps the code for this session only, then saves the profile.
@@ -525,7 +545,7 @@ function confirmRemoveProfile() {
   openSheet(`
     <div class="card-title"><b>${c.signOutTitle}</b><button type="button" data-action="closeSheet">${c.close}</button></div>
     <p class="muted">${c.signOutBody}</p>
-    ${typeof planHasContent === "function" && isGuestStudent() && planHasContent(guestPlan()) ? `<label class="gate-keep" for="keepPlanForApp"><input type="checkbox" id="keepPlanForApp"><span>${c.keepPlanForApp}</span></label>` : ""}
+    ${!sharedStudentComputer() && typeof planHasContent === "function" && isGuestStudent() && planHasContent(guestPlan()) ? `<label class="gate-keep" for="keepPlanForApp"><input type="checkbox" id="keepPlanForApp"><span>${c.keepPlanForApp}</span></label>` : ""}
     <p class="error" id="removeProfileError" role="alert"></p>
     <button class="primary" type="button" data-action="closeSheet">${c.signOutCancel}</button>
     <button class="ghost stack danger" type="button" id="removeProfileButton" data-action="removeProfile">${c.signOutConfirm}</button>`);
@@ -659,6 +679,10 @@ window.addEventListener("storage", (event) => {
   if (event.key === SIGNED_OUT_KEY && event.newValue) signedOutElsewhere();
 });
 function forgetLocalProfile(fromOtherTab) {
+  for (const id of ["keepSignedIn", "guestKeepSignedIn"]) {
+    const box = document.getElementById(id);
+    if (box) box.checked = false;
+  }
   profileSession += 1;
   // Planning changes not sent yet belong to the student who is leaving.
   if (typeof forgetPlanEdits === "function") forgetPlanEdits();

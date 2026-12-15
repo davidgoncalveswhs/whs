@@ -960,6 +960,8 @@ function applyChrome() {
     gateBody.textContent = c.gateBody;
   }
   codeLabel.textContent = c.codeLabel;
+  document.getElementById("sharedComputerLabel").textContent = c.sharedComputer;
+  document.getElementById("sharedComputerHint").textContent = c.sharedComputerHint;
   ["keepSignedInLabel", "guestKeepLabel"].forEach((id) => {
     const node = document.getElementById(id);
     if (node) node.textContent = c.keepSignedIn;

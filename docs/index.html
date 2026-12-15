@@ -706,6 +706,8 @@
       <div class="gate-body">
         <h1 class="gate-title" id="gateTitle">Welcome</h1>
         <p class="muted gate-copy" id="gateBody">Enter the code from the WHS app: open Account, then WHS Web Code.</p>
+        <label class="gate-keep" for="sharedComputer"><input id="sharedComputer" type="checkbox" autocomplete="off"><span id="sharedComputerLabel">Shared student computer</span></label>
+        <p class="muted gate-keep-hint" id="sharedComputerHint">Use on school or library computers. Disables extended student sign-in and keeping plans for later. Sign out before leaving.</p>
         <div id="gatePair">
           <div class="gate-row">
             <label id="codeLabel" for="webCode">WHS Web Code</label>
@@ -777,15 +779,15 @@
 
   <script src="https://cdn.apple-cloudkit.com/ck/2/cloudkit.js"></script>
   <!-- App code, in load order. Each file shares one global scope with the others. -->
-  <script src="./js/strings.js?v=38"></script>
-  <script src="./js/core.js?v=28"></script>
+  <script src="./js/strings.js?v=39"></script>
+  <script src="./js/core.js?v=29"></script>
   <script src="./js/cloud.js?v=19"></script>
   <script src="./js/address.js?v=6"></script>
   <script src="./js/qr.js?v=1"></script>
-  <script src="./js/staff.js?v=33"></script>
+  <script src="./js/staff.js?v=34"></script>
   <script src="./js/school.js?v=3"></script>
   <script src="./js/shared.js?v=1"></script>
-  <script src="./js/plan.js?v=6"></script>
+  <script src="./js/plan.js?v=7"></script>
   <script src="./js/views.js?v=32"></script>
   <script src="./js/passes.js?v=31"></script>
   <script src="./js/news.js?v=19"></script>

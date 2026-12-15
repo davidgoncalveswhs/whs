@@ -897,6 +897,13 @@ window.runWhsChecks = async function runWhsChecks() {
     await sleep(150);
     check(!!document.getElementById("keepSignedIn") && !document.getElementById("keepSignedIn").checked && !document.getElementById("guestKeepSignedIn").checked, "Keep me signed in is offered and starts unchecked");
 
+    const sharedModeBox = document.getElementById("sharedComputer");
+    document.getElementById("keepSignedIn").checked = true;
+    sharedModeBox.click();
+    check(!wantsToStaySignedIn("keepSignedIn") && document.getElementById("guestKeepSignedIn").disabled, "shared computers disable both extended sign-in choices");
+    sharedModeBox.click();
+    check(!wantsToStaySignedIn("keepSignedIn"), "leaving shared mode never restores an old opt-in");
+
     // Without Keep me signed in, 30 idle minutes sign the student out; activity keeps them in.
     profile = { displayName: "T", firstName: "T", role: "student", key: "ABCDE23456", guest: true, cloudSaved: false, classes: [], keyStored: false };
     sessionStorage.setItem("whsLastActive", String(Date.now() - 10 * 60000));
@@ -1380,6 +1387,12 @@ window.runWhsChecks = async function runWhsChecks() {
     check(!!document.getElementById("keepPlanForApp") && !document.getElementById("keepPlanForApp").checked, "deleting a website-only profile offers to keep the planning for the app, and it is off unless ticked");
     closeSheet();
     check(localStorage.getItem(PLAN_CARRY_KEY) === null && keepPlanForApp() === true && !/key|MJ5HZ7CGCV|Test Student/.test(localStorage.getItem(PLAN_CARRY_KEY)), "what is kept is the planning only: no name and no code");
+    sharedModeBox.click();
+    confirmRemoveProfile();
+    check(!document.getElementById("keepPlanForApp") && !keepPlanForApp() && !carriedPlan(), "shared mode prevents saving and importing carried plans");
+    closeSheet();
+    sharedModeBox.click();
+    check(!!carriedPlan(), "shared mode leaves an earlier private plan intact");
     profile.plan = {};
     confirmRemoveProfile();
     check(!document.getElementById("keepPlanForApp"), "with no planning, nothing is offered");
